@@ -1,0 +1,108 @@
+{
+  "apiVersion": "podweave.io/v1",
+  "resourceVersion": 35,
+  "walHead": "7cf6bf4cabf16f24c1483d96ccec9b2e0ebb711557d49921b481abb7fbbe2444",
+  "nodes": 6,
+  "pods": 7,
+  "budgets": 2,
+  "queueCounts": {
+    "BOUND": 6,
+    "PARKED": 1
+  },
+  "bindings": [
+    {
+      "podUid": "low-1",
+      "nodeUid": "a-2",
+      "podVersion": 20,
+      "nodeVersion": 2,
+      "resourceVersion": 26,
+      "operation": "bind-0d8c818adcd115ac5bb88729e31cde947e069781c1a7e6da532dd9a97f2a524c",
+      "requests": {
+        "cpuMillis": 1000,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "ready": true,
+      "readyVersion": 27
+    },
+    {
+      "podUid": "low-2",
+      "nodeUid": "a-2",
+      "podVersion": 21,
+      "nodeVersion": 2,
+      "resourceVersion": 29,
+      "operation": "bind-e9f1707ac51eb6cb646adeaba5a180917866915b93f90c3725c22a1b4df1bd33",
+      "requests": {
+        "cpuMillis": 1000,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "ready": true,
+      "readyVersion": 30
+    },
+    {
+      "podUid": "sidecar",
+      "nodeUid": "b-1",
+      "podVersion": 19,
+      "nodeVersion": 3,
+      "resourceVersion": 23,
+      "operation": "bind-e4045f1ecefe8e648d4c38f4c8ff9bd6537b69db3ed4c5b98fd5951b887422b0",
+      "requests": {
+        "cpuMillis": 400,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "ready": true,
+      "readyVersion": 24
+    },
+    {
+      "podUid": "spread-1",
+      "nodeUid": "a-1",
+      "podVersion": 7,
+      "nodeVersion": 1,
+      "resourceVersion": 11,
+      "operation": "bind-304bea047fd93b714abdd66367ad482ff72342f2f8bf48cf5f2996eb7c8802ad",
+      "requests": {
+        "cpuMillis": 400,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "ready": true,
+      "readyVersion": 12
+    },
+    {
+      "podUid": "spread-2",
+      "nodeUid": "b-1",
+      "podVersion": 8,
+      "nodeVersion": 3,
+      "resourceVersion": 14,
+      "operation": "bind-59d9dd3284b07c420dc5b84dba029e1a04f56a491294c5a1138dcc4cb6bf7c88",
+      "requests": {
+        "cpuMillis": 400,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "ready": true,
+      "readyVersion": 15
+    },
+    {
+      "podUid": "spread-3",
+      "nodeUid": "c-1",
+      "podVersion": 9,
+      "nodeVersion": 5,
+      "resourceVersion": 17,
+      "operation": "bind-98200f7d5e898828af4b6397c65a66026ad2557e893e2ee24897231543aca519",
+      "requests": {
+        "cpuMillis": 400,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "ready": true,
+      "readyVersion": 18
+    }
+  ],
+  "activeNominations": [],
+  "drains": [],
+  "receiptCounts": {},
+  "eventFloor": 0
+}

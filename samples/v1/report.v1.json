@@ -1,0 +1,104 @@
+{
+  "apiVersion": "podweave.io/v1",
+  "observations": [
+    {
+      "flow": "place",
+      "details": {
+        "zone-a": "spread-1",
+        "zone-b": "spread-2",
+        "zone-c": "spread-3"
+      }
+    },
+    {
+      "flow": "admit",
+      "details": {
+        "podUid": "high",
+        "podVersion": 33,
+        "submitSequence": 33,
+        "attempt": 1,
+        "state": "PARKED",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "2026-11-25T08:00:01Z",
+        "reason": "BudgetBlocked",
+        "failures": 1
+      }
+    },
+    {
+      "flow": "preempt-reserved",
+      "details": {
+        "id": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+        "podUid": "high",
+        "podVersion": 33,
+        "nodeUid": "a-2",
+        "nodeVersion": 2,
+        "attempt": 2,
+        "resourceVersion": 38,
+        "requests": {
+          "cpuMillis": 2000,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "held": {
+          "cpuMillis": 0,
+          "memoryBytes": 134217728,
+          "slots": 0
+        },
+        "victims": [
+          "low-1",
+          "low-2"
+        ],
+        "receipts": [
+          "ev-ede9ac0d98f12acbf68f58d0da7c5d7aeeefdbc513bf5312242824bc8d556112",
+          "ev-eb4494ac1d0d60d48cf8ad4ae19b079ff466e23ecfd83ea8a0eaa158c952395b"
+        ],
+        "state": "Active"
+      }
+    },
+    {
+      "flow": "preempt-bound",
+      "details": {
+        "podUid": "high",
+        "nodeUid": "a-2",
+        "podVersion": 33,
+        "nodeVersion": 2,
+        "resourceVersion": 43,
+        "operation": "consume-a03f94e27d95a8b32ad804b900f1ef3d6f59446fee279ca9ac9d9320b8d000c2",
+        "requests": {
+          "cpuMillis": 2000,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "ready": true,
+        "readyVersion": 44
+      }
+    },
+    {
+      "flow": "drain-partial",
+      "details": {
+        "nodeUid": "b-1",
+        "operation": "operator-drain",
+        "resourceVersion": 49,
+        "cordonVersion": 45,
+        "phase": "WaitingTermination",
+        "evictions": [
+          "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
+          "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
+        ]
+      }
+    },
+    {
+      "flow": "drain-completed",
+      "details": {
+        "nodeUid": "b-1",
+        "operation": "operator-drain",
+        "resourceVersion": 52,
+        "cordonVersion": 45,
+        "phase": "Completed",
+        "evictions": [
+          "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
+          "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
+        ]
+      }
+    }
+  ]
+}

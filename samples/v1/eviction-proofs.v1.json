@@ -1,0 +1,168 @@
+{
+  "apiVersion": "podweave.io/v1",
+  "resourceVersion": 52,
+  "items": [
+    {
+      "id": "ev-eb4494ac1d0d60d48cf8ad4ae19b079ff466e23ecfd83ea8a0eaa158c952395b",
+      "podUid": "low-2",
+      "nodeUid": "a-2",
+      "bindingVersion": 29,
+      "accepted": {
+        "resourceVersion": 38,
+        "operation": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+        "kind": "NominationAccepted",
+        "subject": "high",
+        "reason": "PreemptionReserved"
+      },
+      "dispatched": {
+        "resourceVersion": 39,
+        "operation": "dispatch-2c3dee652dd530f600832e4080e9874e211780c4b61b9ce965339aa7d76154b8",
+        "kind": "EvictionDispatched",
+        "subject": "a-2",
+        "reason": "Dispatched:ev-eb4494ac1d0d60d48cf8ad4ae19b079ff466e23ecfd83ea8a0eaa158c952395b"
+      },
+      "finished": {
+        "resourceVersion": 41,
+        "operation": "termination-e6afd49b0b475d0ca82cf3f1c07e92cf65bdd4e006120567e9ee554c4bf47339",
+        "kind": "TerminationObserved",
+        "subject": "low-2",
+        "reason": "CapacityReleased"
+      },
+      "budgets": [
+        {
+          "uid": "batch",
+          "resourceVersion": 32,
+          "readyBefore": 1,
+          "heldBefore": 0,
+          "requested": 1,
+          "projected": 0,
+          "floor": 0
+        },
+        {
+          "uid": "main",
+          "resourceVersion": 36,
+          "readyBefore": 2,
+          "heldBefore": 0,
+          "requested": 2,
+          "projected": 0,
+          "floor": 0
+        }
+      ],
+      "state": "ObservedTerminated",
+      "initiator": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+      "capacityReleased": true
+    },
+    {
+      "id": "ev-ede9ac0d98f12acbf68f58d0da7c5d7aeeefdbc513bf5312242824bc8d556112",
+      "podUid": "low-1",
+      "nodeUid": "a-2",
+      "bindingVersion": 26,
+      "accepted": {
+        "resourceVersion": 38,
+        "operation": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+        "kind": "NominationAccepted",
+        "subject": "high",
+        "reason": "PreemptionReserved"
+      },
+      "dispatched": {
+        "resourceVersion": 40,
+        "operation": "dispatch-e3a7b4db704547b74b1549dbfbfe1a968f54e2bfad5dbc1b481a88642fb9d8f2",
+        "kind": "EvictionDispatched",
+        "subject": "a-2",
+        "reason": "Dispatched:ev-ede9ac0d98f12acbf68f58d0da7c5d7aeeefdbc513bf5312242824bc8d556112"
+      },
+      "finished": {
+        "resourceVersion": 42,
+        "operation": "termination-106d4ac05112cce4ed04fbbaeffe0f284af5f47e91b1c5bd404f8c60b631fc12",
+        "kind": "TerminationObserved",
+        "subject": "low-1",
+        "reason": "CapacityReleased"
+      },
+      "budgets": [
+        {
+          "uid": "batch",
+          "resourceVersion": 32,
+          "readyBefore": 1,
+          "heldBefore": 0,
+          "requested": 1,
+          "projected": 0,
+          "floor": 0
+        },
+        {
+          "uid": "main",
+          "resourceVersion": 36,
+          "readyBefore": 2,
+          "heldBefore": 0,
+          "requested": 2,
+          "projected": 0,
+          "floor": 0
+        }
+      ],
+      "state": "ObservedTerminated",
+      "initiator": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+      "capacityReleased": true
+    },
+    {
+      "id": "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
+      "podUid": "spread-2",
+      "nodeUid": "b-1",
+      "bindingVersion": 14,
+      "accepted": {
+        "resourceVersion": 46,
+        "operation": "drain-0f25638d831817020680d605cf5a11268297ad7674a0aa06df226f1106224062",
+        "kind": "DrainAdvanced",
+        "subject": "b-1",
+        "reason": "EvictionAccepted"
+      },
+      "dispatched": {
+        "resourceVersion": 47,
+        "operation": "dispatch-d47308ff6b92ed488468afa794c9e354e6ec93533baaa16ed0ea38ca4d718c60",
+        "kind": "EvictionDispatched",
+        "subject": "b-1",
+        "reason": "Dispatched:ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d"
+      },
+      "finished": {
+        "resourceVersion": 48,
+        "operation": "termination-83fdbcc11db56ce4275de01b98d67c176ac88e69c8e24ca85b51c2fee73931ab",
+        "kind": "TerminationObserved",
+        "subject": "spread-2",
+        "reason": "CapacityReleased"
+      },
+      "budgets": [],
+      "state": "ObservedTerminated",
+      "initiator": "operator-drain",
+      "capacityReleased": true
+    },
+    {
+      "id": "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf",
+      "podUid": "sidecar",
+      "nodeUid": "b-1",
+      "bindingVersion": 23,
+      "accepted": {
+        "resourceVersion": 49,
+        "operation": "drain-025e6139e7c4bfffa09d1c0b3408b3ee3893bf8cbdb6d55bc0a230533e02c64a",
+        "kind": "DrainAdvanced",
+        "subject": "b-1",
+        "reason": "EvictionAccepted"
+      },
+      "dispatched": {
+        "resourceVersion": 50,
+        "operation": "dispatch-a21bf03a69b9452027f64d8d322c29d8a74c5240e84bf5a271232996aa2ff60b",
+        "kind": "EvictionDispatched",
+        "subject": "b-1",
+        "reason": "Dispatched:ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
+      },
+      "finished": {
+        "resourceVersion": 51,
+        "operation": "termination-1f528af658c3a5d82ea4b0c2161db3dbdbee83736ba12522baa455bb6fbba6a2",
+        "kind": "TerminationObserved",
+        "subject": "sidecar",
+        "reason": "CapacityReleased"
+      },
+      "budgets": [],
+      "state": "ObservedTerminated",
+      "initiator": "operator-drain",
+      "capacityReleased": true
+    }
+  ]
+}

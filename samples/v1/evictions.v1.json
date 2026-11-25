@@ -1,0 +1,92 @@
+{
+  "apiVersion": "podweave.io/v1",
+  "resourceVersion": 52,
+  "items": [
+    {
+      "id": "ev-eb4494ac1d0d60d48cf8ad4ae19b079ff466e23ecfd83ea8a0eaa158c952395b",
+      "operation": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+      "podUid": "low-2",
+      "nodeUid": "a-2",
+      "bindingVersion": 29,
+      "nominationId": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+      "acceptedVersion": 38,
+      "dispatchedVersion": 39,
+      "finishedVersion": 41,
+      "state": "ObservedTerminated",
+      "budgets": [
+        {
+          "uid": "batch",
+          "resourceVersion": 32,
+          "minAvailable": 0,
+          "ready": 1,
+          "held": 0,
+          "new": 1
+        },
+        {
+          "uid": "main",
+          "resourceVersion": 36,
+          "minAvailable": 0,
+          "ready": 2,
+          "held": 0,
+          "new": 2
+        }
+      ]
+    },
+    {
+      "id": "ev-ede9ac0d98f12acbf68f58d0da7c5d7aeeefdbc513bf5312242824bc8d556112",
+      "operation": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+      "podUid": "low-1",
+      "nodeUid": "a-2",
+      "bindingVersion": 26,
+      "nominationId": "reserve-0a3ff2d5b60e9cfe28903e3a2d15c532e4a61066fb8e24a8dac995bdb52709c0",
+      "acceptedVersion": 38,
+      "dispatchedVersion": 40,
+      "finishedVersion": 42,
+      "state": "ObservedTerminated",
+      "budgets": [
+        {
+          "uid": "batch",
+          "resourceVersion": 32,
+          "minAvailable": 0,
+          "ready": 1,
+          "held": 0,
+          "new": 1
+        },
+        {
+          "uid": "main",
+          "resourceVersion": 36,
+          "minAvailable": 0,
+          "ready": 2,
+          "held": 0,
+          "new": 2
+        }
+      ]
+    },
+    {
+      "id": "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
+      "operation": "drain-0f25638d831817020680d605cf5a11268297ad7674a0aa06df226f1106224062",
+      "podUid": "spread-2",
+      "nodeUid": "b-1",
+      "bindingVersion": 14,
+      "drainNode": "b-1",
+      "acceptedVersion": 46,
+      "dispatchedVersion": 47,
+      "finishedVersion": 48,
+      "state": "ObservedTerminated",
+      "budgets": []
+    },
+    {
+      "id": "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf",
+      "operation": "drain-025e6139e7c4bfffa09d1c0b3408b3ee3893bf8cbdb6d55bc0a230533e02c64a",
+      "podUid": "sidecar",
+      "nodeUid": "b-1",
+      "bindingVersion": 23,
+      "drainNode": "b-1",
+      "acceptedVersion": 49,
+      "dispatchedVersion": 50,
+      "finishedVersion": 51,
+      "state": "ObservedTerminated",
+      "budgets": []
+    }
+  ]
+}

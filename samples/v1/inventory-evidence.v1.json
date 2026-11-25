@@ -1,0 +1,534 @@
+{
+  "inventory": {
+    "apiVersion": "podweave.io/v1",
+    "resourceVersion": 52,
+    "nodes": {
+      "a-1": {
+        "uid": "a-1",
+        "name": "a-1",
+        "zone": "zone-a",
+        "resourceVersion": 1,
+        "ready": true,
+        "labels": {
+          "pin": "a-1",
+          "pool": "general"
+        },
+        "allocatable": {
+          "cpuMillis": 2000,
+          "memoryBytes": 2147483648,
+          "slots": 2
+        }
+      },
+      "a-2": {
+        "uid": "a-2",
+        "name": "a-2",
+        "zone": "zone-a",
+        "resourceVersion": 2,
+        "ready": true,
+        "labels": {
+          "pin": "a-2",
+          "pool": "target"
+        },
+        "allocatable": {
+          "cpuMillis": 2000,
+          "memoryBytes": 2147483648,
+          "slots": 2
+        }
+      },
+      "b-1": {
+        "uid": "b-1",
+        "name": "b-1",
+        "zone": "zone-b",
+        "resourceVersion": 45,
+        "cordonVersion": 45,
+        "ready": true,
+        "labels": {
+          "pin": "b-1",
+          "pool": "general"
+        },
+        "allocatable": {
+          "cpuMillis": 2000,
+          "memoryBytes": 2147483648,
+          "slots": 2
+        }
+      },
+      "b-2": {
+        "uid": "b-2",
+        "name": "b-2",
+        "zone": "zone-b",
+        "resourceVersion": 4,
+        "ready": true,
+        "labels": {
+          "pin": "b-2",
+          "pool": "general"
+        },
+        "allocatable": {
+          "cpuMillis": 2000,
+          "memoryBytes": 2147483648,
+          "slots": 2
+        }
+      },
+      "c-1": {
+        "uid": "c-1",
+        "name": "c-1",
+        "zone": "zone-c",
+        "resourceVersion": 5,
+        "ready": true,
+        "labels": {
+          "pin": "c-1",
+          "pool": "general"
+        },
+        "allocatable": {
+          "cpuMillis": 2000,
+          "memoryBytes": 2147483648,
+          "slots": 2
+        }
+      },
+      "c-2": {
+        "uid": "c-2",
+        "name": "c-2",
+        "zone": "zone-c",
+        "resourceVersion": 6,
+        "ready": true,
+        "labels": {
+          "pin": "c-2",
+          "pool": "general"
+        },
+        "allocatable": {
+          "cpuMillis": 2000,
+          "memoryBytes": 2147483648,
+          "slots": 2
+        }
+      }
+    },
+    "pods": {
+      "high": {
+        "uid": "high",
+        "namespace": "demo",
+        "name": "high",
+        "resourceVersion": 33,
+        "priority": 100,
+        "requests": {
+          "cpuMillis": 2000,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "critical"
+        },
+        "nodeSelector": {
+          "pool": "target"
+        }
+      },
+      "low-1": {
+        "uid": "low-1",
+        "namespace": "demo",
+        "name": "low-1",
+        "resourceVersion": 42,
+        "priority": 0,
+        "requests": {
+          "cpuMillis": 1000,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "victims"
+        },
+        "nodeSelector": {
+          "pool": "target"
+        },
+        "terminated": true
+      },
+      "low-2": {
+        "uid": "low-2",
+        "namespace": "demo",
+        "name": "low-2",
+        "resourceVersion": 41,
+        "priority": 0,
+        "requests": {
+          "cpuMillis": 1000,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "victims",
+          "batch": "yes"
+        },
+        "nodeSelector": {
+          "pool": "target"
+        },
+        "terminated": true
+      },
+      "sidecar": {
+        "uid": "sidecar",
+        "namespace": "demo",
+        "name": "sidecar",
+        "resourceVersion": 51,
+        "priority": 1,
+        "requests": {
+          "cpuMillis": 400,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "sidecar"
+        },
+        "nodeSelector": {
+          "pin": "b-1"
+        },
+        "terminated": true
+      },
+      "spread-1": {
+        "uid": "spread-1",
+        "namespace": "demo",
+        "name": "spread-1",
+        "resourceVersion": 7,
+        "priority": 1,
+        "requests": {
+          "cpuMillis": 400,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "spread"
+        },
+        "nodeSelector": {
+          "pool": "general"
+        },
+        "spread": {
+          "selector": {
+            "app": "spread"
+          },
+          "maxSkew": 1
+        }
+      },
+      "spread-2": {
+        "uid": "spread-2",
+        "namespace": "demo",
+        "name": "spread-2",
+        "resourceVersion": 48,
+        "priority": 1,
+        "requests": {
+          "cpuMillis": 400,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "spread"
+        },
+        "nodeSelector": {
+          "pool": "general"
+        },
+        "spread": {
+          "selector": {
+            "app": "spread"
+          },
+          "maxSkew": 1
+        },
+        "terminated": true
+      },
+      "spread-3": {
+        "uid": "spread-3",
+        "namespace": "demo",
+        "name": "spread-3",
+        "resourceVersion": 9,
+        "priority": 1,
+        "requests": {
+          "cpuMillis": 400,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "spread"
+        },
+        "nodeSelector": {
+          "pool": "general"
+        },
+        "spread": {
+          "selector": {
+            "app": "spread"
+          },
+          "maxSkew": 1
+        }
+      }
+    },
+    "pdbs": {
+      "batch": {
+        "uid": "batch",
+        "namespace": "demo",
+        "name": "batch",
+        "resourceVersion": 32,
+        "selector": {
+          "batch": "yes"
+        },
+        "minAvailable": 0
+      },
+      "main": {
+        "uid": "main",
+        "namespace": "demo",
+        "name": "main",
+        "resourceVersion": 36,
+        "selector": {
+          "app": "victims"
+        },
+        "minAvailable": 0
+      }
+    }
+  },
+  "queue": {
+    "apiVersion": "podweave.io/v1",
+    "resourceVersion": 52,
+    "items": [
+      {
+        "podUid": "high",
+        "podVersion": 33,
+        "submitSequence": 33,
+        "attempt": 2,
+        "state": "BOUND",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "Reserved",
+        "failures": 1
+      },
+      {
+        "podUid": "spread-1",
+        "podVersion": 7,
+        "submitSequence": 7,
+        "attempt": 1,
+        "state": "BOUND",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "Direct",
+        "failures": 0
+      },
+      {
+        "podUid": "spread-2",
+        "podVersion": 48,
+        "submitSequence": 8,
+        "attempt": 1,
+        "state": "FINISHED",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "TerminationObserved",
+        "failures": 0
+      },
+      {
+        "podUid": "spread-3",
+        "podVersion": 9,
+        "submitSequence": 9,
+        "attempt": 1,
+        "state": "BOUND",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "Direct",
+        "failures": 0
+      },
+      {
+        "podUid": "sidecar",
+        "podVersion": 51,
+        "submitSequence": 19,
+        "attempt": 1,
+        "state": "FINISHED",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "TerminationObserved",
+        "failures": 0
+      },
+      {
+        "podUid": "low-1",
+        "podVersion": 42,
+        "submitSequence": 20,
+        "attempt": 1,
+        "state": "FINISHED",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "TerminationObserved",
+        "failures": 0
+      },
+      {
+        "podUid": "low-2",
+        "podVersion": 41,
+        "submitSequence": 21,
+        "attempt": 1,
+        "state": "FINISHED",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "TerminationObserved",
+        "failures": 0
+      }
+    ],
+    "namespaces": [
+      {
+        "namespace": "demo",
+        "maxClaims": 2,
+        "claimed": 0,
+        "claimExpired": 0,
+        "admitted": 0,
+        "parked": 0,
+        "nominated": 0
+      }
+    ]
+  },
+  "budgets": {
+    "apiVersion": "podweave.io/v1",
+    "resourceVersion": 52,
+    "items": [
+      {
+        "uid": "batch",
+        "resourceVersion": 32,
+        "minAvailable": 0,
+        "ready": 0,
+        "held": 0,
+        "new": 0
+      },
+      {
+        "uid": "main",
+        "resourceVersion": 36,
+        "minAvailable": 0,
+        "ready": 0,
+        "held": 0,
+        "new": 0
+      }
+    ]
+  },
+  "capacities": [
+    {
+      "nodeUid": "a-1",
+      "allocatable": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      },
+      "used": {
+        "cpuMillis": 400,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "reserved": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "free": {
+        "cpuMillis": 1600,
+        "memoryBytes": 2013265920,
+        "slots": 1
+      }
+    },
+    {
+      "nodeUid": "a-2",
+      "allocatable": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      },
+      "used": {
+        "cpuMillis": 2000,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "reserved": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "free": {
+        "cpuMillis": 0,
+        "memoryBytes": 2013265920,
+        "slots": 1
+      }
+    },
+    {
+      "nodeUid": "b-1",
+      "allocatable": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      },
+      "used": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "reserved": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "free": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      }
+    },
+    {
+      "nodeUid": "b-2",
+      "allocatable": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      },
+      "used": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "reserved": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "free": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      }
+    },
+    {
+      "nodeUid": "c-1",
+      "allocatable": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      },
+      "used": {
+        "cpuMillis": 400,
+        "memoryBytes": 134217728,
+        "slots": 1
+      },
+      "reserved": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "free": {
+        "cpuMillis": 1600,
+        "memoryBytes": 2013265920,
+        "slots": 1
+      }
+    },
+    {
+      "nodeUid": "c-2",
+      "allocatable": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      },
+      "used": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "reserved": {
+        "cpuMillis": 0,
+        "memoryBytes": 0,
+        "slots": 0
+      },
+      "free": {
+        "cpuMillis": 2000,
+        "memoryBytes": 2147483648,
+        "slots": 2
+      }
+    }
+  ]
+}

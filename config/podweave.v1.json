@@ -1,0 +1,14 @@
+{
+  "apiVersion": "podweave.io/v1",
+  "listen": "127.0.0.1:8090",
+  "stateDirectory": "var/podweave",
+  "eventRetention": 256,
+  "schedulerIntervalMs": 150,
+  "defaultSlots": 2,
+  "namespaceSlots": {
+    "batch": 1
+  },
+  "claimLeaseMs": 15000,
+  "queueBackoffMs": 1000,
+  "queueMaxBackoffMs": 10000
+}
