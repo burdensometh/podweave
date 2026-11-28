@@ -88,6 +88,66 @@ func (b Binder) CommitNominated(ctx context.Context, op, pod, nid string, expect
 	})
 }
 
+// Supersede finishes a pod whose reservation is still waiting for victims when a
+// direct placement becomes possible. The same commit publishes the single
+// terminal binding, releases the old reservation, revokes receipts that were
+// never dispatched, and withdraws dispatched receipts under their original
+// identity. The alternate node is ranked again inside the transaction, so the
+// original fit and spread rules still decide.
+func (b Binder) Supersede(ctx context.Context, op string, n model.Nomination, plan topology.Plan) (state.Result, error) {
+	if plan.Selected == nil || plan.PodUID != n.PodUID || plan.PodVersion != n.PodVersion {
+		return state.Result{}, model.Invalid("placement plan and nomination mismatch")
+	}
+	chosen := *plan.Selected
+	cmd := state.Command{ID: op, Kind: "NominationSuperseded", Subject: n.PodUID, Expected: &plan.Version, Value: struct {
+		Nomination  string
+		Node        string
+		NodeVersion uint64
+	}{n.ID, chosen.NodeUID, chosen.NodeVersion}}
+	return b.Store.Commit(ctx, cmd, func(w *model.World, e *model.Event) error {
+		current, exists := w.Nominations[n.PodUID]
+		if !exists {
+			return model.ErrNotFound
+		}
+		if current.ID != n.ID || current.State != model.NominationActive {
+			return model.Conflict("nomination no longer owns pod")
+		}
+		pod := w.Pods[n.PodUID]
+		selected := topology.Rank(*w, pod).Selected
+		if selected == nil || selected.NodeUID != chosen.NodeUID || selected.NodeVersion != chosen.NodeVersion {
+			return model.Conflict("plan no longer selects the same feasible node")
+		}
+		row := w.Queue[n.PodUID]
+		if row.State != model.Nominated || row.Attempt != current.Attempt {
+			return model.Conflict("nomination attempt changed")
+		}
+		release(w, current, "DirectPlacement")
+		return bind(w, e, row, pod, w.Nodes[chosen.NodeUID], "Direct")
+	})
+}
+
+// release retires a reservation whose pod bound elsewhere: undispatched
+// receipts are revoked before an agent can pick them up, while dispatched
+// receipts are withdrawn terminal under their original identity so late agent
+// reports only settle the old node's accounting.
+func release(w *model.World, n model.Nomination, reason string) {
+	for _, id := range n.Receipts {
+		r := w.Evictions[id]
+		if r.State != model.EvictionAccepted {
+			continue
+		}
+		if r.DispatchedVersion == 0 {
+			r.State = model.EvictionCancelled
+		} else {
+			r.State = model.EvictionWithdrawn
+		}
+		r.FinishedVersion = w.Version
+		w.Evictions[id] = r
+	}
+	n.State, n.Reason, n.Held, n.ResourceVersion = model.NominationSuperseded, reason, model.Vector{}, w.Version
+	w.Nominations[n.PodUID] = n
+}
+
 func bind(w *model.World, e *model.Event, row model.QueueEntry, p model.PodSpec, n model.NodeRecord, reason string) error {
 	if _, exists := w.Bindings[p.UID]; exists {
 		return model.Conflict("pod already bound")

@@ -38,6 +38,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 - `queue.Admit` 保存提交序。领取按优先级、提交序号和 Pod UID，命名空间限制同时有效的尝试数。过期、队列轮转和 Pod 版本变化会使旧尝试失效。PARKED 条目保存原因、失败次数和下一次重试时间。
 - `topology.Rank` 从同一库存水位筛选 Ready、可调度和标签/taint 合规的节点。可放域即使暂时资源不足也参与域计数。按 zone 计算同命名空间匹配 selector 的现存绑定，用拟放域放入后的数量减去放入前最低域计数。选择低倾斜、剩余资源向量较小及 UID 排序靠前的节点。筛选结果可从规划 API 复算。
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
+- `binding.Supersede` 在预留等待 victim 期间出现满足原 fit 与散布的直绑节点时，于同一提交公开唯一的终态直接绑定并释放旧预留：未派发的驱逐撤销，已派发的按原身份收回为 Withdrawn 终态，其迟到终止报告只结算旧节点的容量账。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
 - `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。

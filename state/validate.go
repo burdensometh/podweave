@@ -194,7 +194,7 @@ func validateNomination(uid string, n model.Nomination, w model.World) error {
 		if n.Requests != p.Requests || p.Terminated || node.Retired || node.CordonVersion != 0 {
 			return model.Invalid("active nomination no longer owns pod or node")
 		}
-	case model.NominationBound, model.NominationCancelled:
+	case model.NominationBound, model.NominationCancelled, model.NominationSuperseded:
 		if n.Held != (model.Vector{}) {
 			return model.Invalid("terminal nomination retains capacity")
 		}
@@ -251,6 +251,10 @@ func validateEviction(id string, e model.EvictionReceipt, w model.World) error {
 		}
 	case model.EvictionCancelled:
 		if e.FinishedVersion != 0 && e.DispatchedVersion == 0 {
+			return nil
+		}
+	case model.EvictionWithdrawn:
+		if e.FinishedVersion != 0 && e.DispatchedVersion != 0 {
 			return nil
 		}
 	}

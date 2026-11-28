@@ -87,7 +87,12 @@ func (b Binder) ApplyTermination(ctx context.Context, op string, report model.Ag
 				receipt.State, receipt.FinishedVersion = model.EvictionTerminated, w.Version
 				w.Evictions[receipt.ID] = receipt
 			} else if report.EvictionID != "" {
-				return model.Conflict("eviction is no longer active")
+				if w.Evictions[report.EvictionID].State != model.EvictionWithdrawn {
+					return model.Conflict("eviction is no longer active")
+				}
+				// The reservation was superseded after dispatch: the withdrawn
+				// receipt keeps its terminal state and the late report only
+				// settles the old node's accounting below.
 			}
 			delete(w.Bindings, report.PodUID)
 			pod := w.Pods[report.PodUID]

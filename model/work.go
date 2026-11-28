@@ -13,10 +13,12 @@ const (
 	EvictionAccepted   = "Accepted"
 	EvictionTerminated = "ObservedTerminated"
 	EvictionCancelled  = "Cancelled"
+	EvictionWithdrawn  = "Withdrawn"
 
-	NominationActive    = "Active"
-	NominationBound     = "Bound"
-	NominationCancelled = "Cancelled"
+	NominationActive     = "Active"
+	NominationBound      = "Bound"
+	NominationCancelled  = "Cancelled"
+	NominationSuperseded = "Superseded"
 
 	DrainEvicting  = "Evicting"
 	DrainBlocked   = "Blocked"

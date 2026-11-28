@@ -112,7 +112,7 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 			}
 		case next.State == model.Claimed:
 			return model.Invalid("claimed row should change only at acquisition")
-		case next.State == model.Bound && e.Kind != "Bound" && e.Kind != "NominationBound":
+		case next.State == model.Bound && e.Kind != "Bound" && e.Kind != "NominationBound" && e.Kind != "NominationSuperseded":
 			return model.Invalid("queue finished claim without a binding")
 		case next.State == model.Finished && e.Kind != "TerminationObserved":
 			return model.Invalid("queue finished without termination")
@@ -128,7 +128,7 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 		case !exists:
 			if e.Subject != uid || next.PodUID != uid || next.ResourceVersion != e.Version ||
 				next.Operation != e.Operation || next.Ready || next.ReadyVersion != 0 ||
-				e.Kind != "Bound" && e.Kind != "NominationBound" {
+				e.Kind != "Bound" && e.Kind != "NominationBound" && e.Kind != "NominationSuperseded" {
 				return model.Invalid("binding creation does not match operation")
 			}
 		default:
@@ -178,6 +178,10 @@ func disruptionDelta(w model.World, d Delta, e model.Event) error {
 		case "NominationCancelled", "DrainStarted":
 			if next.State != model.NominationCancelled {
 				return model.Invalid("reservation not cancelled")
+			}
+		case "NominationSuperseded":
+			if next.State != model.NominationSuperseded {
+				return model.Invalid("reservation not superseded")
 			}
 		default:
 			return model.Invalid("unknown nomination change")
@@ -232,6 +236,12 @@ func evictionDelta(w model.World, d Delta, e model.Event) error {
 		case "NominationCancelled", "DrainStarted":
 			if old.DispatchedVersion != 0 || next.DispatchedVersion != 0 || next.State != model.EvictionCancelled || next.FinishedVersion != e.Version {
 				return model.Invalid("dispatched work cannot be cancelled by reservation")
+			}
+		case "NominationSuperseded":
+			if next.DispatchedVersion != old.DispatchedVersion || next.FinishedVersion != e.Version ||
+				old.DispatchedVersion == 0 && next.State != model.EvictionCancelled ||
+				old.DispatchedVersion != 0 && next.State != model.EvictionWithdrawn {
+				return model.Invalid("superseded reservation did not revoke or withdraw receipt")
 			}
 		default:
 			return model.Invalid(fmt.Sprintf("receipt mutation inside %s", e.Kind))

@@ -60,7 +60,11 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 		case ok:
 			_, err = c.Binder.CommitNominated(ctx, Operation("consume", n.ID, w.Version), n.PodUID, n.ID, w.Version)
 		case reason == "VictimsPending":
-			continue
+			plan := topology.Rank(w, w.Pods[n.PodUID])
+			if plan.Selected == nil {
+				continue
+			}
+			_, err = c.Binder.Supersede(ctx, Operation("supersede", n.ID, w.Version), n, plan)
 		default:
 			_, err = c.Planner.Cancel(ctx, Operation("cancel", n.ID, w.Version), n.PodUID, n.ID, reason, now)
 		}
