@@ -191,22 +191,78 @@ func ParkEntry(row *model.QueueEntry, reason string, now time.Time, policy Polic
 	row.NotBefore = now.UTC().Add(delay)
 }
 
-func Wake(w *model.World, node *model.NodeRecord, namespace string, reason string) int {
-	count := 0
-	for uid, row := range w.Queue {
-		if row.State != model.Parked {
-			continue
-		}
-		pod := w.Pods[uid]
-		if namespace != "" && namespace != pod.Namespace {
-			continue
-		}
-		if node != nil && (!node.Eligible(pod) || !node.Allocatable.Fits(pod.Requests)) {
-			continue
-		}
-		row.LeaveClaim(model.Admitted, reason)
-		w.Queue[uid] = row
-		count++
+// WakeStats reports the effect of a wake pass. Woken is the number of PARKED
+// entries moved to ADMITTED. Checks counts how many parked rows were tested
+// against a concrete node's lifecycle, taints and capacity; it is the cost the
+// parked index is meant to shrink, and is zero for namespace-only wakes.
+type WakeStats struct {
+	Woken  int
+	Checks int
+}
+
+// wakeRow decides one parked row. It counts a check whenever a concrete node
+// must be evaluated, whether the row is woken or rejected, matching the
+// full-scan baseline's notion of eligibility work.
+func wakeRow(w *model.World, uid string, node *model.NodeRecord, namespace, reason string) WakeStats {
+	row := w.Queue[uid]
+	if row.State != model.Parked {
+		return WakeStats{}
 	}
-	return count
+	pod := w.Pods[uid]
+	if namespace != "" && namespace != pod.Namespace {
+		return WakeStats{}
+	}
+	checks := 0
+	if node != nil {
+		if !node.Eligible(pod) || !node.Allocatable.Fits(pod.Requests) {
+			return WakeStats{Checks: 1}
+		}
+		checks = 1
+	}
+	row.LeaveClaim(model.Admitted, reason)
+	w.Queue[uid] = row
+	return WakeStats{Woken: 1, Checks: checks}
+}
+
+// wakeScan is the reference implementation: it examines every queue entry.
+func wakeScan(w *model.World, node *model.NodeRecord, namespace, reason string) WakeStats {
+	var stats WakeStats
+	for uid := range w.Queue {
+		stats.add(wakeRow(w, uid, node, namespace, reason))
+	}
+	return stats
+}
+
+// wakeIndexed examines only the parked rows the index associates with this
+// node. The candidate list is a superset of the rows the node can accept, so
+// per-row checks remain identical to the scan.
+func wakeIndexed(w *model.World, uids []string, node *model.NodeRecord, namespace, reason string) WakeStats {
+	var stats WakeStats
+	for _, uid := range uids {
+		stats.add(wakeRow(w, uid, node, namespace, reason))
+	}
+	return stats
+}
+
+func (s *WakeStats) add(other WakeStats) {
+	s.Woken += other.Woken
+	s.Checks += other.Checks
+}
+
+// Wake moves eligible PARKED entries to ADMITTED. When the world carries a
+// parked index and a concrete node is given, only indexed candidates are
+// inspected; otherwise it falls back to the full scan. The woken set, reasons
+// and subsequent re-claim order are identical either way.
+func Wake(w *model.World, node *model.NodeRecord, namespace string, reason string) int {
+	return WakeReport(w, node, namespace, reason).Woken
+}
+
+// WakeReport is Wake with cost accounting for benchmarks and tests.
+func WakeReport(w *model.World, node *model.NodeRecord, namespace string, reason string) WakeStats {
+	if node != nil {
+		if uids, indexed := w.ParkedCandidates(node); indexed {
+			return wakeIndexed(w, uids, node, namespace, reason)
+		}
+	}
+	return wakeScan(w, node, namespace, reason)
 }

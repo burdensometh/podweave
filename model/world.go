@@ -22,6 +22,11 @@ type World struct {
 	Evictions   map[string]EvictionReceipt `json:"evictions"`
 	Drains      map[string]Drain           `json:"drains"`
 	Operations  map[string]LedgerEntry     `json:"operations"`
+
+	// parked is a derived, in-memory-only index over PARKED queue entries. It
+	// is never serialized; the store rebuilds it on load and advances it per
+	// committed change.
+	parked *ParkedIndex
 }
 
 func Empty() World {
@@ -68,6 +73,7 @@ func (w World) Clone() World {
 		next.Drains[key] = d
 	}
 	next.Operations = maps.Clone(w.Operations)
+	next.parked = w.parked.Clone()
 	return next
 }
 

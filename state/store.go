@@ -29,6 +29,7 @@ type Store struct {
 	mu        sync.RWMutex
 	path      string
 	world     model.World
+	parked    *model.ParkedIndex
 	head      string
 	events    []model.Event
 	changed   chan struct{}
@@ -81,7 +82,8 @@ func Open(path string, options Options) (_ *Store, result error) {
 		return nil, err
 	}
 	return &Store{
-		path: path, world: image.World, head: image.Head, events: image.Events, changed: make(chan struct{}),
+		path: path, world: image.World, parked: model.BuildParkedIndex(image.World),
+		head: image.Head, events: image.Events, changed: make(chan struct{}),
 		wal: wal, lease: lease, retention: options.Retention, hooks: options.Hooks,
 	}, nil
 }
@@ -114,6 +116,24 @@ func (s *Store) Close() error {
 func (s *Store) signal() {
 	close(s.changed)
 	s.changed = make(chan struct{})
+}
+
+// reindexParked advances the store's parked index after a committed delta. Only
+// queue rows whose state or pod selector can change need reconciliation, so it
+// touches the union of changed queue and pod UIDs rather than the whole world.
+func (s *Store) reindexParked(delta Delta) {
+	if s.parked == nil {
+		return
+	}
+	if len(delta.Queue) == 0 && len(delta.Pods) == 0 {
+		return
+	}
+	for uid := range delta.Queue {
+		s.parked.Update(s.world, uid)
+	}
+	for uid := range delta.Pods {
+		s.parked.Update(s.world, uid)
+	}
 }
 
 func (s *Store) fail(reason error) {
@@ -177,10 +197,16 @@ func (s *Store) Commit(ctx context.Context, cmd Command, apply func(*model.World
 	}
 	next := s.world.Clone()
 	next.Version++
+	// The work copy borrows the store's parked index for the mutation so that
+	// queue.Wake can probe only candidate entries. The index is read-only here;
+	// it is reconciled from the committed delta below. The published world never
+	// carries the index, keeping snapshots free of shared mutable state.
+	next.UseParkedIndex(s.parked)
 	event := model.Event{Version: next.Version, Operation: cmd.ID, Kind: cmd.Kind, Subject: cmd.Subject}
 	if err := apply(&next, &event); err != nil {
 		return Result{}, err
 	}
+	next.UseParkedIndex(nil)
 	if event.Version != next.Version || event.Operation != cmd.ID || event.Kind != cmd.Kind || event.Subject != cmd.Subject {
 		return Result{}, model.Invalid("mutation changed command identity")
 	}
@@ -202,6 +228,7 @@ func (s *Store) Commit(ctx context.Context, cmd Command, apply func(*model.World
 		return Result{}, err
 	}
 	s.world, s.head = next, frame.Digest
+	s.reindexParked(delta)
 	s.events = appendTail(s.events, event, s.retention)
 	s.signal()
 	if s.hooks.AfterSync != nil {

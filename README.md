@@ -70,9 +70,11 @@ sh scripts/demo.sh ./bin/podweave var/run-01
 bin/podweave inspect -state var/run-01/snapshots/active-nomination
 go test -count=1 ./...
 CGO_ENABLED=1 go test -race -count=1 ./...
-go test -run '^$' -bench 'Benchmark(WakeParked|TopologyDomains|VictimPrefix)$' -benchmem ./queue ./topology ./disruption
+go test -run '^$' -bench 'Benchmark(WakeParked|WakeParkedIndexed|TopologyDomains|VictimPrefix)$' -benchmem ./queue ./topology ./disruption
 ```
 
 演示需要一个新的输出目录。脚本启动三个可用区共六个逻辑节点代理，各自启动受控的真实子进程。普通 Pod 分散到三个区。装满节点后，可解除的重叠 PDB 先拦截高优 Pod，然后产生抢占预留。演示在预留生效后和排空部分完成时重开控制器，代理继续从同一个 HTTP 地址接收工作。最终写出绑定、驱逐收据、预算证明、容量账、WATCH 事件和四个可独立重放的持久状态。
 
 原生故障验证使用手动时钟、提交前后钩子、放置 barrier、可替换的 WATCH 来源和受控工作代理。基准分别覆盖一万个 parked 条目、五千节点/五万驻留的域计算，以及两百个候选节点的 victim 前缀扫描。[真实 v1 运行快照](samples/v1/README.md)
+
+单节点容量或标签更新时，`queue.Wake` 不再全扫 parked 条目。持久层维护一个由 NodeSelector 派生、非持久化的 `ParkedIndex`：每个 parked Pod 按字典序最小的 selector 对入桶，唤醒时只探测节点自身标签命名（及空 selector）的桶，再把候选逐一按原条件（Ready、cordon、taint/toleration、CPU/内存/槽位、命名空间）复核。被唤醒的 UID、原因和重新领取顺序与全扫完全一致；重开从检查点/WAL 重建索引，提交时按变更的队列和 Pod UID 增量维护。`BenchmarkWakeParkedIndexed` 以一万里一百条匹配为例，资格检查封顶一千次并报告分配。
