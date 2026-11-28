@@ -2,15 +2,16 @@ package demo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 
 	"podweave/agent"
 	"podweave/api"
 	"podweave/client"
 	"podweave/disruption"
+	"podweave/inventory"
 	"podweave/model"
 )
 
@@ -212,6 +213,132 @@ func (s *scenario) drain(ctx context.Context) error {
 	return nil
 }
 
+func (s *scenario) abortAndRedrain(ctx context.Context) error {
+	w, err := s.snapshot()
+	if err != nil {
+		return err
+	}
+	node := w.Nodes["b-1"]
+	if node.CordonVersion == 0 || w.Drains["b-1"].Phase != model.DrainCompleted {
+		return fmt.Errorf("flow must start from a completed drain")
+	}
+	if _, err = client.Write(ctx, s.client, http.MethodPost, "/v1/nodes/uncordon", "operator-uncordon", inventory.UncordonNode{
+		UID: node.UID, ResourceVersion: node.ResourceVersion,
+	}); err != nil {
+		return err
+	}
+	if err = s.putPod(ctx, pod("reflow", 2, 400, model.Selector{"pin": "b-1"}, model.Selector{"app": "reflow"})); err != nil {
+		return err
+	}
+	bound, err := s.pump(ctx, "reflow scheduled after reopen", true, true, func(w model.World) bool {
+		b, ok := w.Bindings["reflow"]
+		return ok && b.Ready && b.NodeUID == "b-1"
+	})
+	if err != nil {
+		return err
+	}
+	if bound.Nodes["b-1"].CordonVersion != 0 {
+		return fmt.Errorf("completed drain did not leave a schedulable node")
+	}
+	if _, err = client.Write(ctx, s.client, http.MethodPost, "/v1/drains", "operator-redrain", disruption.DrainRequest{
+		NodeUID: node.UID, NodeVersion: bound.Nodes["b-1"].ResourceVersion,
+	}); err != nil {
+		return err
+	}
+	redrain, err := s.pump(ctx, "second generation accepted one eviction", true, false, func(w model.World) bool {
+		return len(w.Drains["b-1"].Evictions) == 1
+	})
+	if err != nil {
+		return err
+	}
+	current := redrain.Drains["b-1"]
+	if current.Generation != 2 || current.Phase != model.DrainWaiting {
+		return fmt.Errorf("redrain did not open a second generation: %+v", current)
+	}
+	evictionID := current.Evictions[0]
+	stale, err := client.Write(ctx, s.client, http.MethodPost, "/v1/drains/abort", "stale-abort", disruption.DrainAbortRequest{
+		NodeUID: node.UID, Generation: 1,
+	})
+	if !errors.Is(err, model.ErrConflict) || stale.Event.Version != 0 {
+		return fmt.Errorf("stale generation abort should conflict, got %+v %v", stale, err)
+	}
+	if _, err = client.Write(ctx, s.client, http.MethodPost, "/v1/drains/abort", "operator-abort", disruption.DrainAbortRequest{
+		NodeUID: node.UID, Generation: current.Generation,
+	}); err != nil {
+		return err
+	}
+	aborted, err := s.pump(ctx, "drain aborted and node reopened", true, true, func(w model.World) bool {
+		return w.Drains["b-1"].Phase == model.DrainAborted && w.Nodes["b-1"].CordonVersion == 0
+	})
+	if err != nil {
+		return err
+	}
+	d := aborted.Drains["b-1"]
+	receipt := aborted.Evictions[evictionID]
+	if receipt.State != model.EvictionCancelled || receipt.DispatchedVersion != 0 || receipt.FinishedVersion == 0 {
+		return fmt.Errorf("undispatched eviction was not withdrawn: %+v", receipt)
+	}
+	binding := aborted.Bindings["reflow"]
+	if binding.NodeUID != "b-1" {
+		return fmt.Errorf("abort removed the surviving resident binding")
+	}
+	used := aborted.Used("b-1", nil)
+	if used.Slots != 1 || !aborted.Nodes["b-1"].Allocatable.Fits(used) {
+		return fmt.Errorf("reopened node lost its resident resource accounting: %+v", used)
+	}
+	if err = s.capture(ctx, "aborted-drain", true); err != nil {
+		return err
+	}
+	history, err := client.Get[api.DrainHistoryView](ctx, s.client, "/v1/drains/b-1/history")
+	if err != nil {
+		return err
+	}
+	if len(history.Generations) != 2 || history.Generations[0].Generation != 1 ||
+		history.Generations[0].Phase != model.DrainCompleted ||
+		history.Generations[1].Generation != 2 || history.Generations[1].Phase != model.DrainAborted {
+		return fmt.Errorf("drain generations are not queryable: %+v", history)
+	}
+	if err = s.restart(); err != nil {
+		return err
+	}
+	replayed, err := s.snapshot()
+	if err != nil {
+		return err
+	}
+	if replayed.Drains["b-1"].Phase != model.DrainAborted || replayed.Evictions[evictionID].State != model.EvictionCancelled {
+		return fmt.Errorf("restart lost the aborted generation")
+	}
+	node = replayed.Nodes["b-1"]
+	if _, err = client.Write(ctx, s.client, http.MethodPost, "/v1/drains", "operator-final-drain", disruption.DrainRequest{
+		NodeUID: node.UID, NodeVersion: node.ResourceVersion,
+	}); err != nil {
+		return err
+	}
+	finished, err := s.pump(ctx, "third generation drains the surviving resident", true, true, func(w model.World) bool {
+		return w.Drains["b-1"].Phase == model.DrainCompleted
+	})
+	if err != nil {
+		return err
+	}
+	final := finished.Drains["b-1"]
+	archived := finished.DrainHistory["b-1"]
+	if final.Generation != 3 || len(archived) != 2 ||
+		archived[0].Generation != 1 || archived[0].Phase != model.DrainCompleted ||
+		archived[1].Generation != 2 || archived[1].Phase != model.DrainAborted {
+		return fmt.Errorf("redrain did not archive prior generations: %+v history %+v", final, archived)
+	}
+	if finished.Used("b-1", nil) != (model.Vector{}) {
+		return fmt.Errorf("final drain still holds resident resources")
+	}
+	s.note("abort-redrain", map[string]any{
+		"abortedGeneration": d.Generation,
+		"withdrawnReceipt":  evictionID,
+		"finalGeneration":   final.Generation,
+		"history":           history.Generations,
+	})
+	return nil
+}
+
 func (s *scenario) exportFinal(ctx context.Context) error {
 	bindings, err := client.Get[api.List[model.Binding]](ctx, s.client, "/v1/bindings")
 	if err != nil {
@@ -221,8 +348,21 @@ func (s *scenario) exportFinal(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(receipts.Items) != 4 || slices.ContainsFunc(receipts.Items, func(r model.EvictionReceipt) bool { return r.State != model.EvictionTerminated }) {
-		return fmt.Errorf("final eviction ledger is incomplete")
+	terminated := 0
+	for _, r := range receipts.Items {
+		switch r.State {
+		case model.EvictionTerminated:
+			terminated++
+		case model.EvictionCancelled:
+			if r.DispatchedVersion != 0 {
+				return fmt.Errorf("cancelled receipt %s kept a dispatch record", r.ID)
+			}
+		default:
+			return fmt.Errorf("final eviction ledger still accepts work: %s", r.ID)
+		}
+	}
+	if len(receipts.Items) != 6 || terminated != 5 {
+		return fmt.Errorf("final eviction ledger is incomplete: %d receipts, %d terminated", len(receipts.Items), terminated)
 	}
 	if err = s.write("bindings.v1.json", bindings); err != nil {
 		return err

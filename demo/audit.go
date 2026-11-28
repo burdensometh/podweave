@@ -70,8 +70,17 @@ func (s *scenario) exportAudit(ctx context.Context, version uint64, receipts []m
 		if err != nil {
 			return err
 		}
-		if err = checkProof(proof, r); err != nil {
-			return err
+		switch r.State {
+		case model.EvictionTerminated:
+			if err = checkProof(proof, r); err != nil {
+				return err
+			}
+		case model.EvictionCancelled:
+			if proof.State != model.EvictionCancelled || proof.Dispatched != nil || proof.CapacityReleased {
+				return fmt.Errorf("cancelled eviction %s retained dispatch work", r.ID)
+			}
+		default:
+			return fmt.Errorf("eviction %s never reached a terminal state", r.ID)
 		}
 		proofs = append(proofs, proof)
 	}

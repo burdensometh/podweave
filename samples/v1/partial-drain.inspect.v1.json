@@ -1,7 +1,7 @@
 {
   "apiVersion": "podweave.io/v1",
   "resourceVersion": 49,
-  "walHead": "8fcbbf2de625dbe11b397d346d5a560c3c9aaa97330e50f14adc0085e3a04df6",
+  "walHead": "06b107b6ea3174e9bae766101a22ce929f19b3bd594bb7a8bd43b05bbedc1915",
   "nodes": 6,
   "pods": 7,
   "budgets": 2,
@@ -75,6 +75,7 @@
   "drains": [
     {
       "nodeUid": "b-1",
+      "generation": 1,
       "operation": "operator-drain",
       "resourceVersion": 49,
       "cordonVersion": 45,

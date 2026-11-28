@@ -76,6 +76,7 @@
       "flow": "drain-partial",
       "details": {
         "nodeUid": "b-1",
+        "generation": 1,
         "operation": "operator-drain",
         "resourceVersion": 49,
         "cordonVersion": 45,
@@ -90,6 +91,7 @@
       "flow": "drain-completed",
       "details": {
         "nodeUid": "b-1",
+        "generation": 1,
         "operation": "operator-drain",
         "resourceVersion": 52,
         "cordonVersion": 45,
@@ -98,6 +100,39 @@
           "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
           "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
         ]
+      }
+    },
+    {
+      "flow": "abort-redrain",
+      "details": {
+        "abortedGeneration": 2,
+        "finalGeneration": 3,
+        "history": [
+          {
+            "generation": 1,
+            "phase": "Completed",
+            "startOperation": "operator-drain",
+            "cordonVersion": 45,
+            "evictions": [
+              "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
+              "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
+            ],
+            "current": false
+          },
+          {
+            "generation": 2,
+            "phase": "Aborted",
+            "startOperation": "operator-redrain",
+            "cordonVersion": 58,
+            "abortOperation": "operator-abort",
+            "abortVersion": 60,
+            "evictions": [
+              "ev-52a57a96827ed63fb824c57d3147d5e0a0ac0c3b02852d469608aa4ce6a63fd9"
+            ],
+            "current": true
+          }
+        ],
+        "withdrawnReceipt": "ev-52a57a96827ed63fb824c57d3147d5e0a0ac0c3b02852d469608aa4ce6a63fd9"
       }
     }
   ]

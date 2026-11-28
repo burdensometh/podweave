@@ -7,12 +7,18 @@ import (
 	"time"
 
 	"podweave/model"
+	"podweave/queue"
 	"podweave/state"
 )
 
 type DrainRequest struct {
 	NodeUID     string `json:"nodeUid"`
 	NodeVersion uint64 `json:"nodeVersion"`
+}
+
+type DrainAbortRequest struct {
+	NodeUID    string `json:"nodeUid"`
+	Generation uint64 `json:"generation"`
 }
 
 func (p Planner) StartDrain(ctx context.Context, op string, request DrainRequest, now time.Time) (state.Result, error) {
@@ -22,20 +28,75 @@ func (p Planner) StartDrain(ctx context.Context, op string, request DrainRequest
 			if !exists {
 				return model.ErrNotFound
 			}
-			if node.ResourceVersion != request.NodeVersion || node.Retired || node.CordonVersion != 0 {
+			if node.ResourceVersion != request.NodeVersion || node.Retired {
+				return model.Conflict("node version or lifecycle changed")
+			}
+			if previous, found := w.Drains[node.UID]; found {
+				if previous.Phase != model.DrainAborted && previous.Phase != model.DrainCompleted {
+					return model.Conflict("an active drain generation already owns the node")
+				}
+				w.DrainHistory[node.UID] = append(w.DrainHistory[node.UID], model.DrainHistoryEntry{
+					NodeUID: node.UID, Generation: previous.Generation, Phase: previous.Phase,
+					StartOperation: previous.Operation, CordonVersion: previous.CordonVersion,
+					AbortOperation: previous.AbortOperation, AbortVersion: previous.AbortVersion,
+					Evictions: slices.Clone(previous.Evictions),
+				})
+			} else if node.CordonVersion != 0 {
 				return model.Conflict("node version or lifecycle changed")
 			}
 			if n, active := w.ActiveNomination(node.UID); active {
 				CancelIn(w, n, "NodeCordoned", now, p.Policy)
 			}
+			generation := uint64(1)
+			if previous, found := w.Drains[node.UID]; found {
+				generation = previous.Generation + 1
+			}
 			node.ResourceVersion, node.CordonVersion = w.Version, w.Version
 			w.Nodes[node.UID] = node
 			w.Drains[node.UID] = model.Drain{
-				NodeUID: node.UID, Operation: op, ResourceVersion: w.Version, CordonVersion: w.Version, Phase: model.DrainEvicting,
+				NodeUID: node.UID, Generation: generation, Operation: op, ResourceVersion: w.Version,
+				CordonVersion: w.Version, Phase: model.DrainEvicting,
 			}
 			event.Reason = "NodeCordoned"
 			return nil
 		})
+}
+
+func (p Planner) AbortDrain(ctx context.Context, op string, request DrainAbortRequest) (state.Result, error) {
+	cmd := state.Command{ID: op, Kind: "DrainAborted", Subject: request.NodeUID, Value: request}
+	return p.Store.Commit(ctx, cmd, func(w *model.World, event *model.Event) error {
+		node, exists := w.Nodes[request.NodeUID]
+		if !exists {
+			return model.ErrNotFound
+		}
+		d, found := w.Drains[node.UID]
+		if !found {
+			return model.ErrNotFound
+		}
+		if d.Generation != request.Generation {
+			return model.Conflict("drain generation no longer current")
+		}
+		if d.Phase == model.DrainCompleted || d.Phase == model.DrainAborted || node.Retired {
+			return model.Conflict("drain cannot be aborted in its current phase")
+		}
+		for _, id := range d.Evictions {
+			r := w.Evictions[id]
+			if r.State == model.EvictionAccepted && r.DispatchedVersion == 0 {
+				r.State = model.EvictionCancelled
+				r.FinishedVersion = w.Version
+				w.Evictions[id] = r
+			}
+		}
+		node.CordonVersion = 0
+		node.ResourceVersion = w.Version
+		w.Nodes[node.UID] = node
+		d.Phase, d.AbortOperation, d.AbortVersion, d.ResourceVersion = model.DrainAborted, op, w.Version, w.Version
+		d.BlockedBy = nil
+		w.Drains[node.UID] = d
+		queue.Wake(w, &node, "", "DrainAborted")
+		event.Reason = "DrainAborted"
+		return nil
+	})
 }
 
 func Residents(w model.World, node string) []model.Binding {
@@ -63,6 +124,9 @@ func (p Planner) AdvanceDrain(ctx context.Context, op, node string, expected uin
 		}
 		if d.Phase == model.DrainCompleted {
 			return model.ErrNoChange
+		}
+		if d.Phase == model.DrainAborted {
+			return model.Conflict("drain generation was aborted")
 		}
 		residents := Residents(*w, node)
 		if len(residents) == 0 {

@@ -1,7 +1,7 @@
 {
   "inventory": {
     "apiVersion": "podweave.io/v1",
-    "resourceVersion": 52,
+    "resourceVersion": 65,
     "nodes": {
       "a-1": {
         "uid": "a-1",
@@ -39,8 +39,8 @@
         "uid": "b-1",
         "name": "b-1",
         "zone": "zone-b",
-        "resourceVersion": 45,
-        "cordonVersion": 45,
+        "resourceVersion": 61,
+        "cordonVersion": 61,
         "ready": true,
         "labels": {
           "pin": "b-1",
@@ -156,6 +156,25 @@
         },
         "nodeSelector": {
           "pool": "target"
+        },
+        "terminated": true
+      },
+      "reflow": {
+        "uid": "reflow",
+        "namespace": "demo",
+        "name": "reflow",
+        "resourceVersion": 64,
+        "priority": 2,
+        "requests": {
+          "cpuMillis": 400,
+          "memoryBytes": 134217728,
+          "slots": 1
+        },
+        "labels": {
+          "app": "reflow"
+        },
+        "nodeSelector": {
+          "pin": "b-1"
         },
         "terminated": true
       },
@@ -277,7 +296,7 @@
   },
   "queue": {
     "apiVersion": "podweave.io/v1",
-    "resourceVersion": 52,
+    "resourceVersion": 65,
     "items": [
       {
         "podUid": "high",
@@ -289,6 +308,17 @@
         "notBefore": "0001-01-01T00:00:00Z",
         "reason": "Reserved",
         "failures": 1
+      },
+      {
+        "podUid": "reflow",
+        "podVersion": 64,
+        "submitSequence": 54,
+        "attempt": 1,
+        "state": "FINISHED",
+        "expiresAt": "0001-01-01T00:00:00Z",
+        "notBefore": "0001-01-01T00:00:00Z",
+        "reason": "TerminationObserved",
+        "failures": 0
       },
       {
         "podUid": "spread-1",
@@ -371,7 +401,7 @@
   },
   "budgets": {
     "apiVersion": "podweave.io/v1",
-    "resourceVersion": 52,
+    "resourceVersion": 65,
     "items": [
       {
         "uid": "batch",

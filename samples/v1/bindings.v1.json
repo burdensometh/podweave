@@ -1,6 +1,6 @@
 {
   "apiVersion": "podweave.io/v1",
-  "resourceVersion": 52,
+  "resourceVersion": 65,
   "items": [
     {
       "podUid": "high",

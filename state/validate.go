@@ -9,7 +9,7 @@ import (
 
 func Validate(w model.World) error {
 	if w.APIVersion != model.Version || w.Nodes == nil || w.Pods == nil || w.PDBs == nil || w.Queue == nil || w.Bindings == nil ||
-		w.Nominations == nil || w.Evictions == nil || w.Drains == nil || w.Operations == nil {
+		w.Nominations == nil || w.Evictions == nil || w.Drains == nil || w.DrainHistory == nil || w.Operations == nil {
 		return model.Invalid("v1 world tables")
 	}
 	if uint64(len(w.Operations)) != w.Version {
@@ -177,6 +177,9 @@ func validateDisruption(w model.World) error {
 			return err
 		}
 	}
+	if err := validateDrainHistory(w); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -228,7 +231,9 @@ func validateEviction(id string, e model.EvictionReceipt, w model.World) error {
 	}
 	if e.DrainNode != "" {
 		d, found := w.Drains[e.DrainNode]
-		if !found || d.NodeUID != e.NodeUID || !slices.Contains(d.Evictions, id) {
+		if found && d.NodeUID == e.NodeUID && slices.Contains(d.Evictions, id) {
+			// receipt still belongs to the current drain generation
+		} else if !drainHistoryContains(w, e.DrainNode, id) {
 			return model.Invalid("eviction drain link")
 		}
 	}
@@ -257,18 +262,41 @@ func validateEviction(id string, e model.EvictionReceipt, w model.World) error {
 	return model.Invalid(fmt.Sprintf("eviction state %q does not match receipt versions", e.State))
 }
 
+func drainHistoryContains(w model.World, node, id string) bool {
+	for _, h := range w.DrainHistory[node] {
+		if slices.Contains(h.Evictions, id) {
+			return true
+		}
+	}
+	return false
+}
+
 func validateDrain(uid string, d model.Drain, w model.World) error {
 	node, exists := w.Nodes[uid]
 	entry, found := w.Operations[d.Operation]
 	if !exists || !found || d.NodeUID != uid || !knownVersion(d.ResourceVersion, w) ||
-		d.CordonVersion == 0 || d.CordonVersion != node.CordonVersion || d.CordonVersion != entry.Event.Version ||
+		d.Generation == 0 || d.CordonVersion == 0 || d.CordonVersion != entry.Event.Version ||
 		d.ResourceVersion < d.CordonVersion {
 		return model.Invalid("drain and node identity")
 	}
+	if d.Phase != model.DrainAborted && d.CordonVersion != node.CordonVersion &&
+		!(d.Phase == model.DrainCompleted && node.CordonVersion == 0 && !node.Retired) {
+		return model.Invalid("active drain must match the node cordon fence")
+	}
+	if d.Phase == model.DrainAborted {
+		if !node.Retired && node.CordonVersion != 0 {
+			return model.Invalid("aborted drain must reopen the node")
+		}
+		abort, found := w.Operations[d.AbortOperation]
+		if !found || d.AbortVersion == 0 || abort.Event.Version != d.AbortVersion ||
+			abort.Event.Kind != "DrainAborted" || d.ResourceVersion != d.AbortVersion {
+			return model.Invalid("aborted drain lacks its abort operation")
+		}
+	}
 	switch d.Phase {
-	case model.DrainEvicting, model.DrainBlocked, model.DrainWaiting:
+	case model.DrainEvicting, model.DrainBlocked, model.DrainWaiting, model.DrainAborted:
 	case model.DrainCompleted:
-		if w.Used(uid, nil) != (model.Vector{}) {
+		if node.CordonVersion == d.CordonVersion && w.Used(uid, nil) != (model.Vector{}) {
 			return model.Invalid("completed drain still has live bindings")
 		}
 	default:
@@ -277,6 +305,48 @@ func validateDrain(uid string, d model.Drain, w model.World) error {
 	for i, id := range d.Evictions {
 		if w.Evictions[id].DrainNode != uid || slices.Contains(d.Evictions[:i], id) {
 			return model.Invalid("invalid drain receipt reference")
+		}
+	}
+	return nil
+}
+
+func validateDrainHistory(w model.World) error {
+	for uid, history := range w.DrainHistory {
+		if _, exists := w.Nodes[uid]; !exists {
+			return model.Invalid("drain history refers to an unknown node")
+		}
+		var lastGeneration uint64
+		for _, h := range history {
+			if h.NodeUID != uid || h.Generation == 0 || h.Generation <= lastGeneration {
+				return model.Invalid("drain history generation order")
+			}
+			lastGeneration = h.Generation
+			start, found := w.Operations[h.StartOperation]
+			if !found || start.Event.Version != h.CordonVersion || start.Event.Kind != "DrainStarted" {
+				return model.Invalid("drain history start operation")
+			}
+			switch h.Phase {
+			case model.DrainAborted:
+				abort, found := w.Operations[h.AbortOperation]
+				if !found || abort.Event.Version != h.AbortVersion || abort.Event.Kind != "DrainAborted" ||
+					h.CordonVersion >= h.AbortVersion {
+					return model.Invalid("drain history abort operation")
+				}
+			case model.DrainCompleted:
+				if h.AbortOperation != "" || h.AbortVersion != 0 {
+					return model.Invalid("completed generation carries abort evidence")
+				}
+			default:
+				return model.Invalid("archived drain has an unknown phase")
+			}
+			for i, id := range h.Evictions {
+				if w.Evictions[id].DrainNode != uid || slices.Contains(h.Evictions[:i], id) {
+					return model.Invalid("drain history receipt reference")
+				}
+			}
+		}
+		if current, active := w.Drains[uid]; active && current.Generation <= lastGeneration {
+			return model.Invalid("archived drain must precede the current generation")
 		}
 	}
 	return nil

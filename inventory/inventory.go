@@ -62,6 +62,37 @@ type RetireNode struct {
 	ResourceVersion uint64 `json:"resourceVersion"`
 }
 
+type UncordonNode struct {
+	UID             string `json:"uid"`
+	ResourceVersion uint64 `json:"resourceVersion"`
+}
+
+func (i Inventory) Uncordon(ctx context.Context, op string, request UncordonNode) (state.Result, error) {
+	return i.Store.Commit(ctx, state.Command{ID: op, Kind: "DrainUncordoned", Subject: request.UID, Value: request},
+		func(w *model.World, e *model.Event) error {
+			n, found := w.Nodes[request.UID]
+			if !found {
+				return model.ErrNotFound
+			}
+			if n.ResourceVersion != request.ResourceVersion || n.Retired || n.CordonVersion == 0 {
+				return model.Conflict("node version or lifecycle changed")
+			}
+			d, found := w.Drains[request.UID]
+			if !found || d.Phase == model.DrainEvicting || d.Phase == model.DrainBlocked || d.Phase == model.DrainWaiting {
+				return model.Conflict("an in-progress drain owns the cordon")
+			}
+			n.CordonVersion = 0
+			n.ResourceVersion = w.Version
+			w.Nodes[request.UID] = n
+			if count := queue.Wake(w, &n, "", "NodeUncordoned"); count > 0 {
+				e.Reason = fmt.Sprintf("Wake:%d", count)
+			} else {
+				e.Reason = "NodeUncordoned"
+			}
+			return nil
+		})
+}
+
 func (i Inventory) Retire(ctx context.Context, op string, request RetireNode) (state.Result, error) {
 	return i.Store.Commit(ctx, state.Command{ID: op, Kind: "NodeRetired", Subject: request.UID, Value: request}, func(w *model.World, e *model.Event) error {
 		n, found := w.Nodes[request.UID]
@@ -73,6 +104,9 @@ func (i Inventory) Retire(ctx context.Context, op string, request RetireNode) (s
 		}
 		if _, active := w.ActiveNomination(n.UID); active {
 			return model.Conflict("drain or cancel active reservation before retirement")
+		}
+		if d, draining := w.Drains[n.UID]; draining && d.Phase != model.DrainAborted && d.Phase != model.DrainCompleted {
+			return model.Conflict("abort or finish the active drain before retirement")
 		}
 		n.Retired, n.Ready = true, false
 		n.ResourceVersion = w.Version

@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"slices"
 
 	"podweave/model"
 )
@@ -30,7 +31,7 @@ func inventoryDelta(w model.World, d Delta, e model.Event) error {
 			return model.Invalid("inventory node transaction identity")
 		}
 		old, exists := w.Nodes[uid]
-		if exists && (old.Name != next.Name || old.Retired && !next.Retired || old.CordonVersion != 0 && next.CordonVersion != old.CordonVersion) {
+		if exists && (old.Name != next.Name || old.Retired && !next.Retired || old.CordonVersion != 0 && next.CordonVersion != old.CordonVersion && next.CordonVersion != 0) {
 			return model.Invalid("node generation identity moved backwards")
 		}
 		switch e.Kind {
@@ -45,6 +46,14 @@ func inventoryDelta(w model.World, d Delta, e model.Event) error {
 		case "DrainStarted":
 			if !exists || old.CordonVersion != 0 || next.CordonVersion != e.Version {
 				return model.Invalid("node drain did not establish a cordon fence")
+			}
+		case "DrainAborted":
+			if !exists || old.CordonVersion == 0 || next.CordonVersion != 0 || next.Retired {
+				return model.Invalid("drain abort did not reopen the node")
+			}
+		case "DrainUncordoned":
+			if !exists || old.CordonVersion == 0 || next.CordonVersion != 0 || next.Retired {
+				return model.Invalid("uncordon did not reopen the node")
 			}
 		default:
 			return model.Invalid("node change outside its command")
@@ -189,14 +198,48 @@ func disruptionDelta(w model.World, d Delta, e model.Event) error {
 		}
 		old, exists := w.Drains[uid]
 		if !exists {
-			if e.Kind != "DrainStarted" || next.Operation != e.Operation || next.CordonVersion != e.Version {
+			if e.Kind != "DrainStarted" || next.Operation != e.Operation || next.CordonVersion != e.Version || next.Generation == 0 {
 				return model.Invalid("drain started without fence")
 			}
 			continue
 		}
-		if e.Kind != "DrainAdvanced" || old.CordonVersion != next.CordonVersion || old.Operation != next.Operation ||
-			old.Phase == model.DrainCompleted {
-			return model.Invalid("invalid drain advancement")
+		switch e.Kind {
+		case "DrainStarted":
+			if (old.Phase != model.DrainAborted && old.Phase != model.DrainCompleted) || old.Generation >= next.Generation ||
+				next.Operation != e.Operation || next.CordonVersion != e.Version || next.Phase != model.DrainEvicting {
+				return model.Invalid("reopened drain must supersede a finished generation")
+			}
+		case "DrainAdvanced":
+			if old.CordonVersion != next.CordonVersion || old.Operation != next.Operation ||
+				old.Generation != next.Generation || old.Phase == model.DrainCompleted {
+				return model.Invalid("invalid drain advancement")
+			}
+		case "DrainAborted":
+			if old.Generation != next.Generation || old.Operation != next.Operation || old.CordonVersion != next.CordonVersion ||
+				next.Phase != model.DrainAborted || next.AbortVersion != e.Version || next.AbortOperation != e.Operation ||
+				old.Phase == model.DrainCompleted || old.Phase == model.DrainAborted {
+				return model.Invalid("invalid drain abort")
+			}
+		default:
+			return model.Invalid("unknown drain change")
+		}
+	}
+	for uid, next := range d.DrainHistory {
+		if e.Kind != "DrainStarted" || e.Subject != uid || next == nil {
+			return model.Invalid("drain history is appended only when a drain reopens")
+		}
+		old := w.DrainHistory[uid]
+		if len(*next) != len(old)+1 {
+			return model.Invalid("drain history must append one generation")
+		}
+		archived := (*next)[len(*next)-1]
+		previous, found := w.Drains[uid]
+		if !found || (previous.Phase != model.DrainAborted && previous.Phase != model.DrainCompleted) ||
+			archived.Generation != previous.Generation || archived.Phase != previous.Phase ||
+			archived.StartOperation != previous.Operation || archived.CordonVersion != previous.CordonVersion ||
+			archived.AbortOperation != previous.AbortOperation || archived.AbortVersion != previous.AbortVersion ||
+			!slices.Equal(archived.Evictions, previous.Evictions) {
+			return model.Invalid("archived drain does not match the superseded generation")
 		}
 	}
 	return nil
@@ -232,6 +275,10 @@ func evictionDelta(w model.World, d Delta, e model.Event) error {
 		case "NominationCancelled", "DrainStarted":
 			if old.DispatchedVersion != 0 || next.DispatchedVersion != 0 || next.State != model.EvictionCancelled || next.FinishedVersion != e.Version {
 				return model.Invalid("dispatched work cannot be cancelled by reservation")
+			}
+		case "DrainAborted":
+			if old.DispatchedVersion != 0 || next.DispatchedVersion != 0 || next.State != model.EvictionCancelled || next.FinishedVersion != e.Version {
+				return model.Invalid("dispatched work survives an abort but undispatch work must be withdrawn")
 			}
 		default:
 			return model.Invalid(fmt.Sprintf("receipt mutation inside %s", e.Kind))

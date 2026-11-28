@@ -72,6 +72,9 @@ func readImage(path string) (Image, error) {
 	if err := Decode(f, &image); err != nil {
 		return Image{}, err
 	}
+	if image.World.DrainHistory == nil {
+		image.World.DrainHistory = map[string][]model.DrainHistoryEntry{}
+	}
 	if err := validateImage(image); err != nil {
 		return Image{}, err
 	}

@@ -354,5 +354,96 @@
     "kind": "DrainAdvanced",
     "subject": "b-1",
     "reason": "Completed"
+  },
+  {
+    "resourceVersion": 53,
+    "operation": "operator-uncordon",
+    "kind": "DrainUncordoned",
+    "subject": "b-1",
+    "reason": "NodeUncordoned"
+  },
+  {
+    "resourceVersion": 54,
+    "operation": "pod-reflow",
+    "kind": "PodApplied",
+    "subject": "reflow",
+    "reason": "QueueAdmitted"
+  },
+  {
+    "resourceVersion": 55,
+    "operation": "claim-d12882fd85b1d9f4e17997d9448195c941049a9db03699a33264151d6ed1bb1d",
+    "kind": "Claim",
+    "subject": "podweave-scheduler",
+    "reason": "reflow"
+  },
+  {
+    "resourceVersion": 56,
+    "operation": "bind-0585d0c981f3752985fca8ca43b0afb3d4c53d5643e12e193a6a3ec2d038c433",
+    "kind": "Bound",
+    "subject": "reflow",
+    "reason": "Direct"
+  },
+  {
+    "resourceVersion": 57,
+    "operation": "readiness-a03451ddc9cfad24c42d930c1a22fe747f9cc7228837dba0a5e5b5775dad80ec",
+    "kind": "ReadinessObserved",
+    "subject": "reflow",
+    "reason": "Ready"
+  },
+  {
+    "resourceVersion": 58,
+    "operation": "operator-redrain",
+    "kind": "DrainStarted",
+    "subject": "b-1",
+    "reason": "NodeCordoned"
+  },
+  {
+    "resourceVersion": 59,
+    "operation": "drain-8510a2b1a3605aa2ba9002650971a7ef7281c159e5a41f47d89349b36ca11b15",
+    "kind": "DrainAdvanced",
+    "subject": "b-1",
+    "reason": "EvictionAccepted"
+  },
+  {
+    "resourceVersion": 60,
+    "operation": "operator-abort",
+    "kind": "DrainAborted",
+    "subject": "b-1",
+    "reason": "DrainAborted"
+  },
+  {
+    "resourceVersion": 61,
+    "operation": "operator-final-drain",
+    "kind": "DrainStarted",
+    "subject": "b-1",
+    "reason": "NodeCordoned"
+  },
+  {
+    "resourceVersion": 62,
+    "operation": "drain-92316832b107caa20d5c121248f0a7b8d3d0a245cefd52e6cc40846b77b30532",
+    "kind": "DrainAdvanced",
+    "subject": "b-1",
+    "reason": "EvictionAccepted"
+  },
+  {
+    "resourceVersion": 63,
+    "operation": "dispatch-052ffcc9077771f370cf336970af3c855a0af76d61c5e2181ba8b6180a1e964b",
+    "kind": "EvictionDispatched",
+    "subject": "b-1",
+    "reason": "Dispatched:ev-d6218d19c43802acba38ff0bf0b0c4c43c7456ecaf0ae561f53fe0508c5b1c42"
+  },
+  {
+    "resourceVersion": 64,
+    "operation": "termination-3e5f38102fbdb92d9cede09a2f3a6224f82d82b7a11d078c9fd773e1c1a0e6de",
+    "kind": "TerminationObserved",
+    "subject": "reflow",
+    "reason": "CapacityReleased"
+  },
+  {
+    "resourceVersion": 65,
+    "operation": "drain-43b04c8f5fbf0239077e1cd1f2cf2c30304650ac513e435c10059ca70cf54dba",
+    "kind": "DrainAdvanced",
+    "subject": "b-1",
+    "reason": "Completed"
   }
 ]

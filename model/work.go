@@ -22,6 +22,7 @@ const (
 	DrainBlocked   = "Blocked"
 	DrainWaiting   = "WaitingTermination"
 	DrainCompleted = "Completed"
+	DrainAborted   = "Aborted"
 )
 
 type QueueEntry struct {
@@ -115,12 +116,26 @@ type EvictionReceipt struct {
 
 type Drain struct {
 	NodeUID         string   `json:"nodeUid"`
+	Generation      uint64   `json:"generation"`
 	Operation       string   `json:"operation"`
 	ResourceVersion uint64   `json:"resourceVersion"`
 	CordonVersion   uint64   `json:"cordonVersion"`
 	Phase           string   `json:"phase"`
 	BlockedBy       []string `json:"blockedBy,omitempty"`
 	Evictions       []string `json:"evictions"`
+	AbortOperation  string   `json:"abortOperation,omitempty"`
+	AbortVersion    uint64   `json:"abortVersion,omitempty"`
+}
+
+type DrainHistoryEntry struct {
+	NodeUID        string   `json:"nodeUid"`
+	Generation     uint64   `json:"generation"`
+	Phase          string   `json:"phase"`
+	StartOperation string   `json:"startOperation"`
+	CordonVersion  uint64   `json:"cordonVersion"`
+	AbortOperation string   `json:"abortOperation,omitempty"`
+	AbortVersion   uint64   `json:"abortVersion,omitempty"`
+	Evictions      []string `json:"evictions"`
 }
 
 type AgentEvent struct {

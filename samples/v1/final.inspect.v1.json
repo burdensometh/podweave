@@ -1,13 +1,13 @@
 {
   "apiVersion": "podweave.io/v1",
-  "resourceVersion": 52,
-  "walHead": "eb48530a7e494af91752c07806722a4057ac3144c7808cbe9f01fe8042ddbefd",
+  "resourceVersion": 65,
+  "walHead": "b35be9064f6dbd5f81a1889588c4ae13a0de2dfb93d8f7ee51712897262cc51d",
   "nodes": 6,
-  "pods": 7,
+  "pods": 8,
   "budgets": 2,
   "queueCounts": {
     "BOUND": 3,
-    "FINISHED": 4
+    "FINISHED": 5
   },
   "bindings": [
     {
@@ -60,18 +60,46 @@
   "drains": [
     {
       "nodeUid": "b-1",
-      "operation": "operator-drain",
-      "resourceVersion": 52,
-      "cordonVersion": 45,
+      "generation": 3,
+      "operation": "operator-final-drain",
+      "resourceVersion": 65,
+      "cordonVersion": 61,
       "phase": "Completed",
       "evictions": [
-        "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
-        "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
+        "ev-d6218d19c43802acba38ff0bf0b0c4c43c7456ecaf0ae561f53fe0508c5b1c42"
       ]
     }
   ],
+  "drainHistory": {
+    "b-1": [
+      {
+        "nodeUid": "b-1",
+        "generation": 1,
+        "phase": "Completed",
+        "startOperation": "operator-drain",
+        "cordonVersion": 45,
+        "evictions": [
+          "ev-e010545aa97e207f80b650f89708d2cf8edd5ee70a773d8d9ad9a238be24b39d",
+          "ev-54d025c7217070be33d8dc17832d88f50ac9aab65b49b9e67c46bf55e36187bf"
+        ]
+      },
+      {
+        "nodeUid": "b-1",
+        "generation": 2,
+        "phase": "Aborted",
+        "startOperation": "operator-redrain",
+        "cordonVersion": 58,
+        "abortOperation": "operator-abort",
+        "abortVersion": 60,
+        "evictions": [
+          "ev-52a57a96827ed63fb824c57d3147d5e0a0ac0c3b02852d469608aa4ce6a63fd9"
+        ]
+      }
+    ]
+  },
   "receiptCounts": {
-    "ObservedTerminated": 4
+    "Cancelled": 1,
+    "ObservedTerminated": 5
   },
   "eventFloor": 0
 }

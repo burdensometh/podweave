@@ -52,11 +52,29 @@ func ExplainEviction(w model.World, id string) (ReceiptOutcome, error) {
 		ev.Initiator = r.NominationID
 	case r.DrainNode != "":
 		drain, exists := w.Drains[r.DrainNode]
-		if !exists || accepted.Event.Kind != "DrainAdvanced" || accepted.Event.Subject != drain.NodeUID ||
-			drain.CordonVersion >= r.AcceptedVersion {
-			return ReceiptOutcome{}, model.Conflict("receipt does not name an active drain at acceptance")
+		if exists && slices.Contains(drain.Evictions, id) {
+			if accepted.Event.Kind != "DrainAdvanced" || accepted.Event.Subject != drain.NodeUID ||
+				drain.CordonVersion >= r.AcceptedVersion {
+				return ReceiptOutcome{}, model.Conflict("receipt does not name an active drain at acceptance")
+			}
+			ev.Initiator = drain.Operation
+		} else {
+			var archived model.DrainHistoryEntry
+			for _, h := range w.DrainHistory[r.DrainNode] {
+				if slices.Contains(h.Evictions, id) {
+					archived = h
+					break
+				}
+			}
+			if archived.StartOperation == "" || accepted.Event.Kind != "DrainAdvanced" ||
+				accepted.Event.Subject != r.DrainNode || archived.CordonVersion >= r.AcceptedVersion {
+				return ReceiptOutcome{}, model.Conflict("receipt does not name a recorded drain generation")
+			}
+			if archived.Phase == model.DrainAborted && r.AcceptedVersion >= archived.AbortVersion {
+				return ReceiptOutcome{}, model.Conflict("receipt postdates the aborted drain generation")
+			}
+			ev.Initiator = archived.StartOperation
 		}
-		ev.Initiator = drain.Operation
 	default:
 		return ReceiptOutcome{}, model.Invalid("eviction provenance is missing")
 	}

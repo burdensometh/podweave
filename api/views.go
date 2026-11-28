@@ -122,6 +122,10 @@ func (a *App) startDrain(ctx context.Context, op string, request disruption.Drai
 	return a.Planner.StartDrain(ctx, op, request, a.Scheduler.Clock.Now())
 }
 
+func (a *App) abortDrain(ctx context.Context, op string, request disruption.DrainAbortRequest) (state.Result, error) {
+	return a.Planner.AbortDrain(ctx, op, request)
+}
+
 func (a *App) drain(out http.ResponseWriter, r *http.Request) {
 	w, err := a.Store.Snapshot()
 	if err != nil {
@@ -134,6 +138,60 @@ func (a *App) drain(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(out, http.StatusOK, drain)
+}
+
+type DrainGenerationView struct {
+	Generation     uint64   `json:"generation"`
+	Phase          string   `json:"phase"`
+	StartOperation string   `json:"startOperation"`
+	CordonVersion  uint64   `json:"cordonVersion"`
+	AbortOperation string   `json:"abortOperation,omitempty"`
+	AbortVersion   uint64   `json:"abortVersion,omitempty"`
+	Evictions      []string `json:"evictions"`
+	Current        bool     `json:"current"`
+}
+
+type DrainHistoryView struct {
+	APIVersion  string                `json:"apiVersion"`
+	Version     uint64                `json:"resourceVersion"`
+	NodeUID     string                `json:"nodeUid"`
+	Generations []DrainGenerationView `json:"generations"`
+}
+
+func (a *App) drainHistory(out http.ResponseWriter, r *http.Request) {
+	w, err := a.Store.Snapshot()
+	if err != nil {
+		problem(out, err, 0)
+		return
+	}
+	node := r.PathValue("node")
+	if _, exists := w.Nodes[node]; !exists {
+		problem(out, model.ErrNotFound, 0)
+		return
+	}
+	view := DrainHistoryView{APIVersion: model.Version, Version: w.Version, NodeUID: node, Generations: []DrainGenerationView{}}
+	for _, h := range w.DrainHistory[node] {
+		entry := DrainGenerationView{
+			Generation: h.Generation, Phase: h.Phase, StartOperation: h.StartOperation,
+			CordonVersion: h.CordonVersion, Evictions: h.Evictions,
+		}
+		if h.Phase == model.DrainAborted {
+			entry.AbortOperation, entry.AbortVersion = h.AbortOperation, h.AbortVersion
+		}
+		view.Generations = append(view.Generations, entry)
+	}
+	if current, exists := w.Drains[node]; exists {
+		entry := DrainGenerationView{
+			Generation: current.Generation, Phase: current.Phase, StartOperation: current.Operation,
+			CordonVersion: current.CordonVersion, Evictions: current.Evictions, Current: true,
+		}
+		if current.Phase == model.DrainAborted {
+			entry.AbortOperation, entry.AbortVersion = current.AbortOperation, current.AbortVersion
+		}
+		view.Generations = append(view.Generations, entry)
+	}
+	slices.SortFunc(view.Generations, func(a, b DrainGenerationView) int { return cmp.Compare(a.Generation, b.Generation) })
+	jsonResponse(out, http.StatusOK, view)
 }
 
 func evictionList(w model.World, node string, active bool) []model.EvictionReceipt {

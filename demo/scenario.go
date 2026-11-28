@@ -75,6 +75,9 @@ func Run(ctx context.Context, out string, factory agent.Factory, stdout io.Write
 	if err = s.drain(ctx); err != nil {
 		return err
 	}
+	if err = s.abortAndRedrain(ctx); err != nil {
+		return err
+	}
 	if err = s.exportFinal(ctx); err != nil {
 		return err
 	}

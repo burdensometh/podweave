@@ -40,6 +40,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
 - `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
+- 运维可以中止当前 Node UID 上正在进行的排空代。`AbortDrain` 按 `{nodeUid, generation}` 围栏：只有当前代能被中止，携带旧代号的请求返回 409，不影响后续重新发起的排空。中止把尚未派发的驱逐收据置为 `Cancelled` 并撤回；已经派发的收据保持 `Accepted`，保留原收据身份直到代理回报真实终止。节点解除 cordon 后恢复可调度，未终止驻留仍按原绑定占用资源，新的 Pod 可以绑定上来。中止代进入 `Aborted` 并在下次开排时归档到 `drainHistory`，完成代同样归档，旧代的收据与操作证据仍可查询。`POST /v1/nodes/uncordon` 显式重新开放一个已完成排空的节点。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。
 
 生产状态采用单领导进程和本地文件。为了让并发结果清楚，规划使用全局水位围栏，事务验证在写锁内完成。全量重列和部分热路径仍保留易核对的基线实现。
@@ -49,13 +50,13 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 | 接口 | 结果 |
 | --- | --- |
 | `GET /healthz`、`GET /v1/inventory` | 当前水位、Node/Pod/PDB 库存 |
-| `PUT /v1/nodes`、`POST /v1/nodes/retire` | Node 当前状态和代际退休 |
+| `PUT /v1/nodes`、`POST /v1/nodes/retire`、`POST /v1/nodes/uncordon` | Node 当前状态、代际退休与排空后重开 |
 | `PUT /v1/pods`、`PUT /v1/pdbs` | Pod 入队和 PDB 写入 |
 | `GET /v1/queue`、`GET /v1/pdbs` | 排序的队列、各命名空间时隙、预算人口与在途扣减 |
 | `GET /v1/plan/{pod}` | 从同一水位生成的放置和可能的抢占说明 |
 | `GET /v1/bindings`、`GET /v1/capacity/{node}` | 实际绑定和节点的容量三分量 |
 | `GET /v1/nominations`、`POST /v1/nominations/cancel` | 预留及取消 |
-| `POST /v1/drains`、`GET /v1/drains/{node}` | 带预期 Node 版本的 cordon 及排空进度 |
+| `POST /v1/drains`、`POST /v1/drains/abort`、`GET /v1/drains/{node}`、`GET /v1/drains/{node}/history` | 带预期 Node 版本的 cordon、按代号围栏的中止、当前代与历史代查询 |
 | `GET /v1/evictions`、`GET /v1/evictions/{id}` | 驱逐收据及可复算 PDB 和终态证据 |
 | `GET /v1/nodes/{node}/work`、`POST /v1/agents/dispatch`、`POST /v1/agents/report` | 节点绑定、待执行驱逐和代理回执 |
 | `GET /v1/events?after=N&limit=M`、`GET /v1/watch?after=N` | 保留事件分页或可重连 NDJSON 流 |
@@ -73,6 +74,6 @@ CGO_ENABLED=1 go test -race -count=1 ./...
 go test -run '^$' -bench 'Benchmark(WakeParked|TopologyDomains|VictimPrefix)$' -benchmem ./queue ./topology ./disruption
 ```
 
-演示需要一个新的输出目录。脚本启动三个可用区共六个逻辑节点代理，各自启动受控的真实子进程。普通 Pod 分散到三个区。装满节点后，可解除的重叠 PDB 先拦截高优 Pod，然后产生抢占预留。演示在预留生效后和排空部分完成时重开控制器，代理继续从同一个 HTTP 地址接收工作。最终写出绑定、驱逐收据、预算证明、容量账、WATCH 事件和四个可独立重放的持久状态。
+演示需要一个新的输出目录。脚本启动三个可用区共六个逻辑节点代理，各自启动受控的真实子进程。普通 Pod 分散到三个区。装满节点后，可解除的重叠 PDB 先拦截高优 Pod，然后产生抢占预留。演示在预留生效后和排空部分完成时重开控制器，代理继续从同一个 HTTP 地址接收工作。随后演示中止第二代排空：未派发驱逐被撤回、已派发工作按真实终止结算，节点重开后新 Pod 重新调度，再发起第三代排空直至完成。最终写出绑定、驱逐收据、预算证明、容量账、WATCH 事件和五个可独立重放的持久状态。
 
 原生故障验证使用手动时钟、提交前后钩子、放置 barrier、可替换的 WATCH 来源和受控工作代理。基准分别覆盖一万个 parked 条目、五千节点/五万驻留的域计算，以及两百个候选节点的 victim 前缀扫描。[真实 v1 运行快照](samples/v1/README.md)

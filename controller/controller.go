@@ -136,7 +136,7 @@ func nominations(w model.World) []model.Nomination {
 func drains(w model.World) []model.Drain {
 	var active []model.Drain
 	for _, d := range w.Drains {
-		if d.Phase != model.DrainCompleted {
+		if d.Phase != model.DrainCompleted && d.Phase != model.DrainAborted {
 			active = append(active, d)
 		}
 	}

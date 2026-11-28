@@ -1,6 +1,6 @@
 {
   "apiVersion": "podweave.io/v1",
-  "resourceVersion": 52,
+  "resourceVersion": 65,
   "items": [
     {
       "id": "ev-eb4494ac1d0d60d48cf8ad4ae19b079ff466e23ecfd83ea8a0eaa158c952395b",
@@ -162,6 +162,61 @@
       "budgets": [],
       "state": "ObservedTerminated",
       "initiator": "operator-drain",
+      "capacityReleased": true
+    },
+    {
+      "id": "ev-52a57a96827ed63fb824c57d3147d5e0a0ac0c3b02852d469608aa4ce6a63fd9",
+      "podUid": "reflow",
+      "nodeUid": "b-1",
+      "bindingVersion": 56,
+      "accepted": {
+        "resourceVersion": 59,
+        "operation": "drain-8510a2b1a3605aa2ba9002650971a7ef7281c159e5a41f47d89349b36ca11b15",
+        "kind": "DrainAdvanced",
+        "subject": "b-1",
+        "reason": "EvictionAccepted"
+      },
+      "finished": {
+        "resourceVersion": 60,
+        "operation": "operator-abort",
+        "kind": "DrainAborted",
+        "subject": "b-1",
+        "reason": "DrainAborted"
+      },
+      "budgets": [],
+      "state": "Cancelled",
+      "initiator": "operator-redrain",
+      "capacityReleased": false
+    },
+    {
+      "id": "ev-d6218d19c43802acba38ff0bf0b0c4c43c7456ecaf0ae561f53fe0508c5b1c42",
+      "podUid": "reflow",
+      "nodeUid": "b-1",
+      "bindingVersion": 56,
+      "accepted": {
+        "resourceVersion": 62,
+        "operation": "drain-92316832b107caa20d5c121248f0a7b8d3d0a245cefd52e6cc40846b77b30532",
+        "kind": "DrainAdvanced",
+        "subject": "b-1",
+        "reason": "EvictionAccepted"
+      },
+      "dispatched": {
+        "resourceVersion": 63,
+        "operation": "dispatch-052ffcc9077771f370cf336970af3c855a0af76d61c5e2181ba8b6180a1e964b",
+        "kind": "EvictionDispatched",
+        "subject": "b-1",
+        "reason": "Dispatched:ev-d6218d19c43802acba38ff0bf0b0c4c43c7456ecaf0ae561f53fe0508c5b1c42"
+      },
+      "finished": {
+        "resourceVersion": 64,
+        "operation": "termination-3e5f38102fbdb92d9cede09a2f3a6224f82d82b7a11d078c9fd773e1c1a0e6de",
+        "kind": "TerminationObserved",
+        "subject": "reflow",
+        "reason": "CapacityReleased"
+      },
+      "budgets": [],
+      "state": "ObservedTerminated",
+      "initiator": "operator-final-drain",
       "capacityReleased": true
     }
   ]

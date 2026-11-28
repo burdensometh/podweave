@@ -11,17 +11,18 @@ type LedgerEntry struct {
 }
 
 type World struct {
-	APIVersion  string                     `json:"apiVersion"`
-	Version     uint64                     `json:"resourceVersion"`
-	Nodes       map[string]NodeRecord      `json:"nodes"`
-	Pods        map[string]PodSpec         `json:"pods"`
-	PDBs        map[string]PDB             `json:"pdbs"`
-	Queue       map[string]QueueEntry      `json:"queue"`
-	Bindings    map[string]Binding         `json:"bindings"`
-	Nominations map[string]Nomination      `json:"nominations"`
-	Evictions   map[string]EvictionReceipt `json:"evictions"`
-	Drains      map[string]Drain           `json:"drains"`
-	Operations  map[string]LedgerEntry     `json:"operations"`
+	APIVersion   string                         `json:"apiVersion"`
+	Version      uint64                         `json:"resourceVersion"`
+	Nodes        map[string]NodeRecord          `json:"nodes"`
+	Pods         map[string]PodSpec             `json:"pods"`
+	PDBs         map[string]PDB                 `json:"pdbs"`
+	Queue        map[string]QueueEntry          `json:"queue"`
+	Bindings     map[string]Binding             `json:"bindings"`
+	Nominations  map[string]Nomination          `json:"nominations"`
+	Evictions    map[string]EvictionReceipt     `json:"evictions"`
+	Drains       map[string]Drain               `json:"drains"`
+	DrainHistory map[string][]DrainHistoryEntry `json:"drainHistory"`
+	Operations   map[string]LedgerEntry         `json:"operations"`
 }
 
 func Empty() World {
@@ -29,7 +30,7 @@ func Empty() World {
 		APIVersion: Version, Nodes: map[string]NodeRecord{}, Pods: map[string]PodSpec{},
 		PDBs: map[string]PDB{}, Queue: map[string]QueueEntry{}, Bindings: map[string]Binding{},
 		Nominations: map[string]Nomination{}, Evictions: map[string]EvictionReceipt{},
-		Drains: map[string]Drain{}, Operations: map[string]LedgerEntry{},
+		Drains: map[string]Drain{}, DrainHistory: map[string][]DrainHistoryEntry{}, Operations: map[string]LedgerEntry{},
 	}
 }
 
@@ -66,6 +67,10 @@ func (w World) Clone() World {
 		d.Evictions = slices.Clone(d.Evictions)
 		d.BlockedBy = slices.Clone(d.BlockedBy)
 		next.Drains[key] = d
+	}
+	next.DrainHistory = maps.Clone(w.DrainHistory)
+	for key, history := range next.DrainHistory {
+		next.DrainHistory[key] = slices.Clone(history)
 	}
 	next.Operations = maps.Clone(w.Operations)
 	return next

@@ -27,8 +27,13 @@ func TestDemoProducesPortableV1StateAtFourCuts(t *testing.T) {
 		"partial-drain": func(w model.World) bool {
 			return w.Drains["b-1"].Phase == model.DrainWaiting && w.Used("b-1", nil).Slots == 1
 		},
+		"aborted-drain": func(w model.World) bool {
+			return w.Drains["b-1"].Phase == model.DrainAborted && w.Nodes["b-1"].CordonVersion == 0 &&
+				w.Bindings["reflow"].NodeUID == "b-1" && w.Used("b-1", nil).Slots == 1
+		},
 		"final": func(w model.World) bool {
-			return w.Drains["b-1"].Phase == model.DrainCompleted && len(w.Evictions) == 4
+			return w.Drains["b-1"].Phase == model.DrainCompleted && len(w.Evictions) == 6 &&
+				len(w.DrainHistory["b-1"]) == 2 && w.Drains["b-1"].Generation == 3
 		},
 	}
 	for name, check := range cuts {
