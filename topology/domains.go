@@ -100,6 +100,20 @@ func (h *Hypothesis) Assess(owner string) Candidate {
 	return h.view.assess(h.nodeUID, h.domains, h.used, owner)
 }
 
+// CapacityFits reports whether the node's remaining free vector satisfies the
+// pod's requests under the current hypothesis. It is the capacity half of
+// Assess without the domain or spread evaluation, so when the node itself is
+// eligible for the pod (as every node in Snapshot.NodeZones is) a false
+// result means Assess could only report InsufficientCapacity.
+func (h *Hypothesis) CapacityFits(owner string) bool {
+	node := h.view.World.Nodes[h.nodeUID]
+	free := node.Allocatable.Sub(h.used)
+	if hold, found := h.view.Holds[h.nodeUID]; found && hold.PodUID != owner {
+		free = free.Sub(hold.Held)
+	}
+	return free.Fits(h.view.Pod.Requests)
+}
+
 func (h *Hypothesis) Evidence() []Domain { return SortedDomains(h.domains) }
 
 func (v Snapshot) Assess(node, owner string) Candidate {

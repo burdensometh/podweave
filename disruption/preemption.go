@@ -36,6 +36,8 @@ type PreemptionPlan struct {
 	PodVersion   uint64        `json:"podVersion"`
 	Candidates   []Alternative `json:"candidates"`
 	Selected     *Alternative  `json:"selected,omitempty"`
+	// PrefixChecks counts full prefix assessments. Prefixes whose remaining
+	// capacity obviously cannot fit are skipped without being assessed.
 	PrefixChecks int           `json:"prefixChecks"`
 	Reason       string        `json:"reason"`
 }
@@ -92,6 +94,13 @@ func Plan(w model.World, pod model.PodSpec) PreemptionPlan {
 			}
 			alt.Victims = append(alt.Victims, victim)
 			alt.MaxPriority = w.Pods[victim].Priority
+			if !hyp.CapacityFits(pod.UID) {
+				// Obviously infeasible: uid is eligible, so a full assessment
+				// could only report InsufficientCapacity. Later victims free
+				// even more, so keep extending the prefix without assessing it.
+				alt.Reason = topology.InsufficientCapacity
+				continue
+			}
 			plan.PrefixChecks++
 			feasible := hyp.Assess(pod.UID)
 			alt.Reason = feasible.Reason

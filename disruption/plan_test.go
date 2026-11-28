@@ -55,7 +55,7 @@ func BenchmarkVictimPrefix(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		plan := Plan(w, p)
-		if plan.Selected == nil || plan.Selected.NodeUID != "node-199" || plan.PrefixChecks != 1600 {
+		if plan.Selected == nil || plan.Selected.NodeUID != "node-199" || plan.PrefixChecks != 1 {
 			b.Fatalf("unexpected result %+v with %d checks", plan.Selected, plan.PrefixChecks)
 		}
 	}
