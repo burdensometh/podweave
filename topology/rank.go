@@ -15,6 +15,7 @@ const (
 	UntoleratedTaint     = "UntoleratedTaint"
 	InsufficientCapacity = "InsufficientCapacity"
 	SpreadViolation      = "SpreadViolation"
+	RackSpreadViolation  = "RackSpreadViolation"
 )
 
 type Candidate struct {
@@ -24,6 +25,7 @@ type Candidate struct {
 	Eligible    bool         `json:"eligible"`
 	Feasible    bool         `json:"feasible"`
 	Skew        int          `json:"skew"`
+	RackSkew    int          `json:"rackSkew,omitempty"`
 	Remaining   model.Vector `json:"remaining"`
 	Reason      string       `json:"reason"`
 }
@@ -34,11 +36,12 @@ type Plan struct {
 	PodUID     string      `json:"podUid"`
 	PodVersion uint64      `json:"podVersion"`
 	Domains    []Domain    `json:"domains"`
+	Racks      []Domain    `json:"racks,omitempty"`
 	Candidates []Candidate `json:"candidates"`
 	Selected   *Candidate  `json:"selected,omitempty"`
 }
 
-func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vector, owner string) Candidate {
+func (v Snapshot) assess(uid string, domains, racks map[string]Domain, used model.Vector, owner string) Candidate {
 	node := v.World.Nodes[uid]
 	c := Candidate{NodeUID: uid, NodeVersion: node.ResourceVersion, Zone: node.Zone}
 	switch {
@@ -80,6 +83,21 @@ func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vecto
 			c.Reason = SpreadViolation
 			return c
 		}
+		if rule := v.Pod.Spread.Rack; rule != nil {
+			count := racks[rackKey(node.Zone, node.Rack)].Resident
+			floor := count
+			for _, domain := range racks {
+				floor = min(floor, domain.Resident)
+			}
+			if v.matches(v.Pod) {
+				count++
+			}
+			c.RackSkew = count - floor
+			if c.RackSkew > rule.MaxSkew {
+				c.Reason = RackSpreadViolation
+				return c
+			}
+		}
 	}
 	c.Feasible = true
 	c.Reason = Fits
@@ -97,6 +115,9 @@ func compare(a, b Candidate) int {
 		if skew := cmp.Compare(a.Skew, b.Skew); skew != 0 {
 			return skew
 		}
+		if skew := cmp.Compare(a.RackSkew, b.RackSkew); skew != 0 {
+			return skew
+		}
 		if remaining := model.CompareVector(a.Remaining, b.Remaining); remaining != 0 {
 			return remaining
 		}
@@ -109,6 +130,9 @@ func Rank(w model.World, pod model.PodSpec) Plan {
 	plan := Plan{
 		APIVersion: model.Version, Version: w.Version, PodUID: pod.UID, PodVersion: pod.ResourceVersion,
 		Domains: SortedDomains(view.Domains), Candidates: make([]Candidate, 0, len(w.Nodes)),
+	}
+	if view.Racks != nil {
+		plan.Racks = SortedDomains(view.Racks)
 	}
 	for uid := range w.Nodes {
 		plan.Candidates = append(plan.Candidates, view.Assess(uid, pod.UID))

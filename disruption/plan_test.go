@@ -34,6 +34,69 @@ func TestPDBReadyHeldResolvesAgainstAllMatchingBudgets(t *testing.T) {
 	}
 }
 
+func TestPreemptionEvictsOnlyAfterBothDomainsPass(t *testing.T) {
+	w := model.Empty()
+	w.Nodes["n1"] = model.NodeRecord{UID: "n1", Zone: "a", Rack: "r1", Ready: true, Allocatable: model.Vector{CPU: 2000, Slots: 2}}
+	w.Nodes["n2"] = model.NodeRecord{UID: "n2", Zone: "b", Rack: "r2", Ready: true, Allocatable: model.Vector{CPU: 2000, Slots: 2}}
+	w.Nodes["n3"] = model.NodeRecord{UID: "n3", Zone: "a", Rack: "r2", Ready: true, Allocatable: model.Vector{CPU: 2000, Slots: 2}}
+	resident := func(uid, node string, priority int, app string) {
+		w.Pods[uid] = model.PodSpec{UID: uid, Namespace: "s", Priority: priority, Labels: model.Selector{"app": app}}
+		w.Bindings[uid] = model.Binding{PodUID: uid, NodeUID: node, Requests: model.Vector{CPU: 1000, Slots: 1}}
+	}
+	resident("v-other", "n1", 1, "y")
+	resident("v-match", "n1", 2, "x")
+	resident("ext", "n2", 100, "x")
+	resident("fill", "n2", 100, "z")
+	pod := model.PodSpec{UID: "high", Namespace: "s", Priority: 10, Requests: model.Vector{CPU: 1000, Slots: 1},
+		Labels: model.Selector{"app": "x"},
+		Spread: &model.SpreadRule{Selector: model.Selector{"app": "x"}, MaxSkew: 1, Rack: &model.RackRule{MaxSkew: 1}}}
+	plan := Plan(w, pod)
+	if plan.Selected == nil || plan.Selected.NodeUID != "n1" {
+		t.Fatalf("selection %+v reason %s", plan.Selected, plan.Reason)
+	}
+	// Removing only the non-matching v-other balances the zone but not rack a/r1,
+	// so the eviction set must grow to the matching victim before it is emitted.
+	if len(plan.Selected.Victims) != 2 || plan.Selected.Victims[0] != "v-other" || plan.Selected.Victims[1] != "v-match" {
+		t.Fatalf("victims %+v", plan.Selected.Victims)
+	}
+	var rackResident int
+	for _, d := range plan.Selected.Racks {
+		if d.Zone == "a" && d.Rack == "r1" {
+			rackResident = d.Resident
+		}
+	}
+	if len(plan.Selected.Racks) != 3 || rackResident != 0 {
+		t.Fatalf("hypothetical racks %+v", plan.Selected.Racks)
+	}
+}
+
+func TestPreemptionSkipsWhenRackDomainCannotPass(t *testing.T) {
+	w := model.Empty()
+	w.Nodes["n1"] = model.NodeRecord{UID: "n1", Zone: "a", Rack: "r1", Ready: true, Allocatable: model.Vector{CPU: 2000, Slots: 2}}
+	w.Nodes["n2"] = model.NodeRecord{UID: "n2", Zone: "b", Rack: "r2", Ready: true, Allocatable: model.Vector{CPU: 2000, Slots: 2}}
+	w.Nodes["n3"] = model.NodeRecord{UID: "n3", Zone: "a", Rack: "r2", Ready: true, Allocatable: model.Vector{CPU: 2000, Slots: 2}}
+	resident := func(uid, node string, priority int, app string) {
+		w.Pods[uid] = model.PodSpec{UID: uid, Namespace: "s", Priority: priority, Labels: model.Selector{"app": app}}
+		w.Bindings[uid] = model.Binding{PodUID: uid, NodeUID: node, Requests: model.Vector{CPU: 1000, Slots: 1}}
+	}
+	resident("v-other", "n1", 1, "y")
+	resident("stuck", "n1", 100, "x")
+	resident("ext", "n2", 100, "x")
+	resident("fill", "n2", 100, "z")
+	pod := model.PodSpec{UID: "high", Namespace: "s", Priority: 10, Requests: model.Vector{CPU: 1000, Slots: 1},
+		Labels: model.Selector{"app": "x"},
+		Spread: &model.SpreadRule{Selector: model.Selector{"app": "x"}, MaxSkew: 1, Rack: &model.RackRule{MaxSkew: 1}}}
+	plan := Plan(w, pod)
+	// The unevictable matching resident keeps rack a/r1 above the floor, so no
+	// eviction set is produced even though the zone rule could be satisfied.
+	if plan.Selected != nil || plan.Reason != "NoPreemptionFit" {
+		t.Fatalf("evictions generated without both domains: %+v", plan.Selected)
+	}
+	if len(plan.Candidates) != 3 || plan.Candidates[0].Reason != "RackSpreadViolation" {
+		t.Fatalf("candidates %+v", plan.Candidates)
+	}
+}
+
 func BenchmarkVictimPrefix(b *testing.B) {
 	w := model.Empty()
 	for i := range 200 {

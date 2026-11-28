@@ -24,6 +24,7 @@ type Alternative struct {
 	Victims     []string            `json:"victims"`
 	Budgets     []model.BudgetCheck `json:"budgets"`
 	Domains     []topology.Domain   `json:"hypotheticalDomains"`
+	Racks       []topology.Domain   `json:"hypotheticalRacks,omitempty"`
 	BlockedBy   []string            `json:"blockedBy,omitempty"`
 	Reason      string              `json:"reason"`
 	MaxPriority int                 `json:"highestVictimPriority"`
@@ -100,6 +101,7 @@ func Plan(w model.World, pod model.PodSpec) PreemptionPlan {
 			}
 			alt.Budgets, alt.BlockedBy = population.Evict(alt.Victims)
 			alt.Domains = hyp.Evidence()
+			alt.Racks = hyp.RackEvidence()
 			if len(alt.BlockedBy) > 0 {
 				alt.Reason = "BudgetBlocked"
 				plan.Reason = alt.Reason

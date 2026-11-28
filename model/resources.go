@@ -109,6 +109,7 @@ type NodeRecord struct {
 	UID             string   `json:"uid"`
 	Name            string   `json:"name"`
 	Zone            string   `json:"zone"`
+	Rack            string   `json:"rack,omitempty"`
 	ResourceVersion uint64   `json:"resourceVersion"`
 	CordonVersion   uint64   `json:"cordonVersion,omitempty"`
 	Ready           bool     `json:"ready"`
@@ -119,9 +120,9 @@ type NodeRecord struct {
 }
 
 func (n NodeRecord) Validate() error {
-	if !Token(n.UID) || !Label(n.Name) || !Label(n.Zone) || n.CordonVersion > n.ResourceVersion ||
-		n.Retired && (n.Ready || n.CordonVersion == 0) {
-		return Invalid("node identity, zone or lifecycle")
+	if !Token(n.UID) || !Label(n.Name) || !Label(n.Zone) || n.Rack != "" && !Label(n.Rack) ||
+		n.CordonVersion > n.ResourceVersion || n.Retired && (n.Ready || n.CordonVersion == 0) {
+		return Invalid("node identity, zone, rack or lifecycle")
 	}
 	if err := n.Labels.Validate(); err != nil {
 		return err
@@ -151,8 +152,15 @@ func (n NodeRecord) Clone() NodeRecord {
 }
 
 type SpreadRule struct {
-	Selector Selector `json:"selector"`
-	MaxSkew  int      `json:"maxSkew"`
+	Selector Selector  `json:"selector"`
+	MaxSkew  int       `json:"maxSkew"`
+	Rack     *RackRule `json:"rack,omitempty"`
+}
+
+// RackRule is an optional second hard-spread domain keyed by the node's zone
+// and rack. Pods without it keep zone-only spreading.
+type RackRule struct {
+	MaxSkew int `json:"maxSkew"`
 }
 
 type PodSpec struct {
@@ -191,6 +199,9 @@ func (p PodSpec) Validate() error {
 		if len(p.Spread.Selector) == 0 || p.Spread.MaxSkew < 1 || p.Spread.MaxSkew > 10000 {
 			return Invalid("spread selector or skew")
 		}
+		if p.Spread.Rack != nil && (p.Spread.Rack.MaxSkew < 1 || p.Spread.Rack.MaxSkew > 10000) {
+			return Invalid("rack skew")
+		}
 		return p.Spread.Selector.Validate()
 	}
 	return nil
@@ -203,6 +214,10 @@ func (p PodSpec) Clone() PodSpec {
 	if p.Spread != nil {
 		rule := *p.Spread
 		rule.Selector = maps.Clone(rule.Selector)
+		if rule.Rack != nil {
+			rack := *rule.Rack
+			rule.Rack = &rack
+		}
 		p.Spread = &rule
 	}
 	return p

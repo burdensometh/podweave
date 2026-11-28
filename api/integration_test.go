@@ -155,6 +155,117 @@ func TestVictimReleaseProtectedBeforeNominationBinds(t *testing.T) {
 	}
 }
 
+func rackNodes(t *testing.T, a *App) {
+	t.Helper()
+	racks := map[string]string{"n1": "r1", "n2": "r1", "n3": "r2"}
+	for _, uid := range []string{"n1", "n2", "n3"} {
+		n := model.NodeRecord{UID: uid, Name: uid, Zone: "z", Rack: racks[uid], Ready: true,
+			Allocatable: model.Vector{CPU: 2000, Memory: 512, Slots: 2}}
+		if _, err := a.Inventory.ApplyNode(context.Background(), "create-"+uid, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func spreadApp(t *testing.T, a *App, id string, rule *model.RackRule) {
+	t.Helper()
+	p := model.PodSpec{UID: id, Name: id, Namespace: "demo", Requests: model.Vector{CPU: 100, Memory: 128, Slots: 1},
+		Labels: model.Selector{"app": "x"}, Spread: &model.SpreadRule{Selector: model.Selector{"app": "x"}, MaxSkew: 1, Rack: rule}}
+	if _, err := a.Inventory.ApplyPod(context.Background(), "create-"+id, p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func bindSneak(t *testing.T, a *App, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	sneak := model.PodSpec{UID: "sneak", Name: "sneak", Namespace: "demo",
+		Requests: model.Vector{CPU: 100, Memory: 128, Slots: 1}, Labels: model.Selector{"app": "x"}}
+	if _, err := a.Inventory.ApplyPod(ctx, "create-sneak", sneak); err != nil {
+		t.Fatal(err)
+	}
+	claim, _, err := a.Queue.ClaimNext(ctx, "claim-sneak", "tester", now)
+	checkOK(t, err)
+	w := snapshot(t, a)
+	plan := topology.Rank(w, w.Pods["sneak"])
+	if _, err := a.Binder.TryBind(ctx, "bind-sneak", claim, plan, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(t, a).Bindings["sneak"].NodeUID; got != "n1" {
+		t.Fatalf("sneak bound to %s", got)
+	}
+}
+
+func rankedPlan(t *testing.T, a *App, uid string) topology.Plan {
+	t.Helper()
+	w := snapshot(t, a)
+	return topology.Rank(w, w.Pods[uid])
+}
+
+func TestRackWaterLevelChangeInvalidatesPendingPlan(t *testing.T) {
+	a := openTest(t, controller.Hooks{})
+	ctx := context.Background()
+	now := a.Scheduler.Clock.Now()
+	rackNodes(t, a)
+	spreadApp(t, a, "p", &model.RackRule{MaxSkew: 1})
+	claim, _, err := a.Queue.ClaimNext(ctx, "claim-p", "tester", now)
+	checkOK(t, err)
+	plan := rankedPlan(t, a, "p")
+	if plan.Selected == nil || plan.Selected.NodeUID != "n1" {
+		t.Fatalf("initial plan %+v", plan.Selected)
+	}
+	// Rack r1 gains a matching resident after the plan was made.
+	bindSneak(t, a, now)
+	if _, err := a.Binder.TryBind(ctx, "bind-p", claim, plan, now); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("stale plan bound: %v", err)
+	}
+	w := snapshot(t, a)
+	if _, bound := w.Bindings["p"]; bound {
+		t.Fatal("old plan decided binding")
+	}
+	// The in-transaction re-check rejects the stale selection even when the
+	// plan carries the current fence version.
+	stale := plan
+	stale.Version = w.Version
+	if _, err := a.Binder.TryBind(ctx, "bind-p-stale", claim, stale, now); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("stale selection committed: %v", err)
+	}
+	// Re-planning at the new water levels moves the pod to the other rack.
+	replan := rankedPlan(t, a, "p")
+	if replan.Selected == nil || replan.Selected.NodeUID != "n3" {
+		t.Fatalf("replan %+v", replan.Selected)
+	}
+	if _, err := a.Binder.TryBind(ctx, "bind-p-fresh", claim, replan, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(t, a).Bindings["p"].NodeUID; got != "n3" {
+		t.Fatalf("p bound to %s", got)
+	}
+}
+
+func TestLegacySpreadPodKeepsOriginalBinding(t *testing.T) {
+	a := openTest(t, controller.Hooks{})
+	ctx := context.Background()
+	now := a.Scheduler.Clock.Now()
+	rackNodes(t, a)
+	spreadApp(t, a, "p", nil)
+	claim, _, err := a.Queue.ClaimNext(ctx, "claim-p", "tester", now)
+	checkOK(t, err)
+	bindSneak(t, a, now)
+	// Without a rack rule the water-level change is invisible: the fresh plan
+	// still packs onto n1 and binds there.
+	plan := rankedPlan(t, a, "p")
+	if plan.Selected == nil || plan.Selected.NodeUID != "n1" || plan.Racks != nil {
+		t.Fatalf("legacy plan %+v", plan.Selected)
+	}
+	if _, err := a.Binder.TryBind(ctx, "bind-p", claim, plan, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(t, a).Bindings["p"].NodeUID; got != "n1" {
+		t.Fatalf("legacy p bound to %s", got)
+	}
+}
+
 func TestRetiredNodeGenerationDoesNotOwnReplacement(t *testing.T) {
 	a := openTest(t, controller.Hooks{})
 	ctx := context.Background()
