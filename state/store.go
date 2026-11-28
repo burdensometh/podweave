@@ -31,12 +31,21 @@ type Store struct {
 	world     model.World
 	head      string
 	events    []model.Event
+	deltas    []VersionDelta
 	changed   chan struct{}
 	wal       *os.File
 	lease     *os.File
 	retention int
 	hooks     Hooks
 	stopped   error
+}
+
+// VersionDelta is the table change committed at one global version. Readers
+// that keep their own derived index use it to move from the previous watermark
+// to this one without copying or rescanning the whole world.
+type VersionDelta struct {
+	Version uint64 `json:"version"`
+	Delta   Delta  `json:"delta"`
 }
 
 func Open(path string, options Options) (_ *Store, result error) {
@@ -83,6 +92,7 @@ func Open(path string, options Options) (_ *Store, result error) {
 	return &Store{
 		path: path, world: image.World, head: image.Head, events: image.Events, changed: make(chan struct{}),
 		wal: wal, lease: lease, retention: options.Retention, hooks: options.Hooks,
+		// A reopened store has no in-memory delta window; readers rebuild once.
 	}, nil
 }
 
@@ -128,6 +138,32 @@ func (s *Store) Snapshot() (model.World, error) {
 		return model.World{}, s.stopped
 	}
 	return s.world.Clone(), nil
+}
+
+// Deltas returns the committed changes after a watermark together with the
+// store's current version. The caller applies them in order when its derived
+// index sits exactly on the watermark; a zero watermark means no history is
+// guaranteed and the index must rebuild from a snapshot.
+func (s *Store) Deltas(after uint64) ([]VersionDelta, uint64, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.stopped != nil {
+		return nil, 0, s.stopped
+	}
+	latest := s.world.Version
+	if after == 0 || after > latest {
+		return nil, latest, nil
+	}
+	if len(s.deltas) == 0 || s.deltas[0].Version > after+1 {
+		return nil, latest, nil
+	}
+	first := int(after + 1 - s.deltas[0].Version)
+	if first >= len(s.deltas) || s.deltas[first].Version != after+1 || s.deltas[len(s.deltas)-1].Version != latest {
+		return nil, latest, nil
+	}
+	out := make([]VersionDelta, latest-after)
+	copy(out, s.deltas[first:])
+	return out, latest, nil
 }
 
 func (s *Store) Receipt(id string) (model.LedgerEntry, error) {
@@ -203,6 +239,7 @@ func (s *Store) Commit(ctx context.Context, cmd Command, apply func(*model.World
 	}
 	s.world, s.head = next, frame.Digest
 	s.events = appendTail(s.events, event, s.retention)
+	s.deltas = appendDelta(s.deltas, VersionDelta{Version: event.Version, Delta: delta}, s.retention)
 	s.signal()
 	if s.hooks.AfterSync != nil {
 		if err := s.hooks.AfterSync(event); err != nil {

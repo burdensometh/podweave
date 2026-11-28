@@ -13,6 +13,7 @@ import (
 	"podweave/inventory"
 	"podweave/queue"
 	"podweave/state"
+	"podweave/topology"
 )
 
 type App struct {
@@ -23,6 +24,7 @@ type App struct {
 	Scheduler controller.Controller
 	Store     *state.Store
 	Config    Config
+	Topology  *topology.Cache
 }
 
 type Options struct {
@@ -44,13 +46,14 @@ func Open(cfg Config, opts Options) (*App, error) {
 		clk = controller.SystemClock{}
 	}
 	policy := cfg.QueuePolicy()
+	cache := topology.NewCache()
 	app := &App{
 		Inventory: inventory.Inventory{Store: store}, Binder: binding.Binder{Store: store},
 		Planner: disruption.Planner{Store: store, Policy: policy}, Queue: queue.Queue{Store: store, Policy: policy},
-		Store: store, Config: cfg,
+		Store: store, Config: cfg, Topology: cache,
 	}
 	app.Scheduler = controller.Controller{Store: store, Queue: app.Queue, Binder: app.Binder, Planner: app.Planner,
-		Clock: clk, Owner: "podweave-scheduler", Hooks: opts.ControllerHooks}
+		Clock: clk, Owner: "podweave-scheduler", Hooks: opts.ControllerHooks, Topology: cache}
 	return app, nil
 }
 

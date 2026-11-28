@@ -26,13 +26,14 @@ type Hooks struct {
 }
 
 type Controller struct {
-	Store   *state.Store
-	Queue   queue.Queue
-	Binder  binding.Binder
-	Planner disruption.Planner
-	Clock   Clock
-	Owner   string
-	Hooks   Hooks
+	Store    *state.Store
+	Queue    queue.Queue
+	Binder   binding.Binder
+	Planner  disruption.Planner
+	Clock    Clock
+	Owner    string
+	Hooks    Hooks
+	Topology *topology.Cache
 }
 
 func Operation(kind string, values ...any) string {
@@ -53,8 +54,12 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	now := c.Clock.Now().UTC()
+	if c.Topology != nil {
+		// One sync serves every nomination and placement decision in this step.
+		_ = c.Topology.Sync(c.Store)
+	}
 	for _, n := range nominations(w) {
-		ok, reason := binding.CanCommit(w, n)
+		ok, reason := c.canCommit(w, n)
 		var err error
 		switch {
 		case ok:
@@ -90,9 +95,36 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 	return result.Event.Version > 0, err
 }
 
+func (c Controller) plan(w model.World, pod model.PodSpec) topology.Plan {
+	if c.Topology == nil {
+		return topology.Rank(w, pod)
+	}
+	if err := c.Topology.Sync(c.Store); err != nil {
+		return topology.Rank(w, pod)
+	}
+	return c.Topology.Plan(w, pod)
+}
+
+func (c Controller) canCommit(w model.World, n model.Nomination) (bool, string) {
+	if c.Topology == nil {
+		return binding.CanCommit(w, n)
+	}
+	if err := c.Topology.Sync(c.Store); err != nil {
+		return binding.CanCommit(w, n)
+	}
+	pod := w.Pods[n.PodUID]
+	return binding.CanCommitView(w, n, func(uid string) topology.Candidate {
+		candidate, ok := c.Topology.Candidate(w, pod, uid)
+		if !ok {
+			return topology.Domains(w, pod).Assess(uid, pod.UID)
+		}
+		return candidate
+	})
+}
+
 func (c Controller) schedule(ctx context.Context, w model.World, claim model.Claim) (bool, error) {
 	pod := w.Pods[claim.PodUID]
-	plan := topology.Rank(w, pod)
+	plan := c.plan(w, pod)
 	if c.Hooks.BeforePlacement != nil {
 		c.Hooks.BeforePlacement(claim, plan)
 	}

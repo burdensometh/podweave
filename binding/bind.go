@@ -39,6 +39,14 @@ func (b Binder) TryBind(ctx context.Context, op string, claim model.Claim, plan 
 }
 
 func CanCommit(w model.World, n model.Nomination) (bool, string) {
+	view := topology.Domains(w, w.Pods[n.PodUID])
+	return CanCommitView(w, n, func(uid string) topology.Candidate { return view.Assess(uid, n.PodUID) })
+}
+
+// CanCommitView evaluates the same admission rule as CanCommit but takes its
+// candidate from a caller-supplied view. The controller passes the incremental
+// cache so repeated checks for one group do not rescan every resident.
+func CanCommitView(w model.World, n model.Nomination, assess func(uid string) topology.Candidate) (bool, string) {
 	if n.State != model.NominationActive {
 		return false, "Inactive"
 	}
@@ -58,7 +66,7 @@ func CanCommit(w model.World, n model.Nomination) (bool, string) {
 	if !n.Held.Fits(n.Requests) {
 		return false, "ReservationIncomplete"
 	}
-	if plan := topology.Domains(w, pod).Assess(n.NodeUID, pod.UID); !plan.Feasible {
+	if plan := assess(n.NodeUID); !plan.Feasible {
 		return false, plan.Reason
 	}
 	return true, "ReadyToBind"

@@ -39,17 +39,26 @@ type Plan struct {
 }
 
 func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vector, owner string) Candidate {
-	node := v.World.Nodes[uid]
+	return assess(v.World.Nodes, v.Pod, v.Holds, uid, domains, used, owner, v.matches(v.Pod))
+}
+
+// assess is the single candidate rule shared by the baseline snapshot, the
+// hypothetical preemption view and the incremental cache. Callers pass the
+// domain population, node usage, active holds and spread verdict observed at
+// one watermark.
+func assess(nodes map[string]model.NodeRecord, pod model.PodSpec, holds map[string]model.Nomination,
+	uid string, domains map[string]Domain, used model.Vector, owner string, spreads bool) Candidate {
+	node := nodes[uid]
 	c := Candidate{NodeUID: uid, NodeVersion: node.ResourceVersion, Zone: node.Zone}
 	switch {
 	case !node.Ready || node.Retired:
 		c.Reason = NodeUnavailable
 	case node.CordonVersion != 0:
 		c.Reason = NodeCordoned
-	case !v.Pod.NodeSelector.Matches(node.Labels):
+	case !pod.NodeSelector.Matches(node.Labels):
 		c.Reason = SelectorMismatch
 	default:
-		if !node.Eligible(v.Pod) {
+		if !node.Eligible(pod) {
 			c.Reason = UntoleratedTaint
 		}
 	}
@@ -58,25 +67,25 @@ func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vecto
 	}
 	c.Eligible = true
 	free := node.Allocatable.Sub(used)
-	if hold, found := v.Holds[uid]; found && hold.PodUID != owner {
+	if hold, found := holds[uid]; found && hold.PodUID != owner {
 		free = free.Sub(hold.Held)
 	}
-	c.Remaining = free.Sub(v.Pod.Requests)
-	if !free.Fits(v.Pod.Requests) {
+	c.Remaining = free.Sub(pod.Requests)
+	if !free.Fits(pod.Requests) {
 		c.Reason = InsufficientCapacity
 		return c
 	}
-	if v.Pod.Spread != nil {
+	if pod.Spread != nil {
 		count := domains[node.Zone].Resident
 		floor := count
 		for _, domain := range domains {
 			floor = min(floor, domain.Resident)
 		}
-		if v.matches(v.Pod) {
+		if spreads {
 			count++
 		}
 		c.Skew = count - floor
-		if c.Skew > v.Pod.Spread.MaxSkew {
+		if c.Skew > pod.Spread.MaxSkew {
 			c.Reason = SpreadViolation
 			return c
 		}
@@ -106,12 +115,18 @@ func compare(a, b Candidate) int {
 
 func Rank(w model.World, pod model.PodSpec) Plan {
 	view := Domains(w, pod)
+	return planWith(w, pod, view.Domains, view.Usage, view.Holds)
+}
+
+func planWith(w model.World, pod model.PodSpec, domains map[string]Domain, usage map[string]model.Vector,
+	holds map[string]model.Nomination) Plan {
+	spreads := pod.Spread != nil && pod.Spread.Selector.Matches(pod.Labels)
 	plan := Plan{
 		APIVersion: model.Version, Version: w.Version, PodUID: pod.UID, PodVersion: pod.ResourceVersion,
-		Domains: SortedDomains(view.Domains), Candidates: make([]Candidate, 0, len(w.Nodes)),
+		Domains: SortedDomains(domains), Candidates: make([]Candidate, 0, len(w.Nodes)),
 	}
 	for uid := range w.Nodes {
-		plan.Candidates = append(plan.Candidates, view.Assess(uid, pod.UID))
+		plan.Candidates = append(plan.Candidates, assess(w.Nodes, pod, holds, uid, domains, usage[uid], pod.UID, spreads))
 	}
 	slices.SortFunc(plan.Candidates, compare)
 	if len(plan.Candidates) > 0 && plan.Candidates[0].Feasible {

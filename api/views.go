@@ -60,6 +60,15 @@ type PlanView struct {
 	Preemption *disruption.PreemptionPlan `json:"preemption,omitempty"`
 }
 
+// placement serves the same watermark through the incremental cache when it is
+// current, and through the full baseline otherwise.
+func (a *App) placement(w model.World, pod model.PodSpec) topology.Plan {
+	if a.Topology == nil || a.Topology.Sync(a.Store) != nil {
+		return topology.Rank(w, pod)
+	}
+	return a.Topology.Plan(w, pod)
+}
+
 func (a *App) plan(out http.ResponseWriter, r *http.Request) {
 	w, err := a.Store.Snapshot()
 	if err != nil {
@@ -71,7 +80,7 @@ func (a *App) plan(out http.ResponseWriter, r *http.Request) {
 		problem(out, model.ErrNotFound, 0)
 		return
 	}
-	view := PlanView{Placement: topology.Rank(w, pod)}
+	view := PlanView{Placement: a.placement(w, pod)}
 	if view.Placement.Selected == nil && w.Queue[pod.UID].State != model.Bound {
 		plan := disruption.Plan(w, pod)
 		view.Preemption = &plan

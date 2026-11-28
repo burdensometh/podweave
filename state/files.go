@@ -186,3 +186,17 @@ func appendTail(events []model.Event, event model.Event, n int) []model.Event {
 	}
 	return append(events, event)
 }
+
+// appendDelta keeps a bounded contiguous window so a lagging derived index can
+// catch up or, past the window, rebuild from a snapshot.
+func appendDelta(deltas []VersionDelta, next VersionDelta, limit int) []VersionDelta {
+	if len(deltas) == 0 || deltas[len(deltas)-1].Version+1 != next.Version {
+		deltas = deltas[:0]
+	}
+	deltas = append(deltas, next)
+	if len(deltas) > limit {
+		copy(deltas, deltas[len(deltas)-limit:])
+		deltas = deltas[:limit]
+	}
+	return deltas
+}

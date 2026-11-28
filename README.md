@@ -37,12 +37,13 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 
 - `queue.Admit` 保存提交序。领取按优先级、提交序号和 Pod UID，命名空间限制同时有效的尝试数。过期、队列轮转和 Pod 版本变化会使旧尝试失效。PARKED 条目保存原因、失败次数和下一次重试时间。
 - `topology.Rank` 从同一库存水位筛选 Ready、可调度和标签/taint 合规的节点。可放域即使暂时资源不足也参与域计数。按 zone 计算同命名空间匹配 selector 的现存绑定，用拟放域放入后的数量减去放入前最低域计数。选择低倾斜、剩余资源向量较小及 UID 排序靠前的节点。筛选结果可从规划 API 复算。
+- `topology.Cache` 按“命名空间 + 散布 selector + 节点选择器 + 容忍”分组缓存域人口。同一组反复规划只动受影响的那部分：节点重标只迁移该节点自身的驻留，绑定/终止只增减对应条目，不重扫全部驻留。缓存只按完整已提交版本前进；版本落后、增量窗口缺失或进程重开都整组重建，不沿用旧人口。控制器与 `/v1/plan/{pod}` 走热路径，结果与 `topology.Rank` 全量重算逐字段一致。
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
 - `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。
 
-生产状态采用单领导进程和本地文件。为了让并发结果清楚，规划使用全局水位围栏，事务验证在写锁内完成。全量重列和部分热路径仍保留易核对的基线实现。
+生产状态采用单领导进程和本地文件。为了让并发结果清楚，规划使用全局水位围栏，事务验证在写锁内完成。全量重列和部分热路径仍保留易核对的基线实现；`topology.Cache` 是热路径，`topology.Rank` 基线保留作复算与回退。
 
 ## HTTP 入口
 
@@ -70,9 +71,11 @@ sh scripts/demo.sh ./bin/podweave var/run-01
 bin/podweave inspect -state var/run-01/snapshots/active-nomination
 go test -count=1 ./...
 CGO_ENABLED=1 go test -race -count=1 ./...
-go test -run '^$' -bench 'Benchmark(WakeParked|TopologyDomains|VictimPrefix)$' -benchmem ./queue ./topology ./disruption
+go test -run '^$' -bench 'Benchmark(WakeParked|TopologyDomains|VictimPrefix|RelabelWarmCache|FullRankBaseline)$' -benchmem ./queue ./topology ./disruption
 ```
+
+`BenchmarkRelabelWarmCache` 在五千节点/五万驻留上重标单节点并走增量热路径；`BenchmarkFullRankBaseline` 对同一世界做全量重算，两者用于对照。
 
 演示需要一个新的输出目录。脚本启动三个可用区共六个逻辑节点代理，各自启动受控的真实子进程。普通 Pod 分散到三个区。装满节点后，可解除的重叠 PDB 先拦截高优 Pod，然后产生抢占预留。演示在预留生效后和排空部分完成时重开控制器，代理继续从同一个 HTTP 地址接收工作。最终写出绑定、驱逐收据、预算证明、容量账、WATCH 事件和四个可独立重放的持久状态。
 
-原生故障验证使用手动时钟、提交前后钩子、放置 barrier、可替换的 WATCH 来源和受控工作代理。基准分别覆盖一万个 parked 条目、五千节点/五万驻留的域计算，以及两百个候选节点的 victim 前缀扫描。[真实 v1 运行快照](samples/v1/README.md)
+原生故障验证使用手动时钟、提交前后钩子、放置 barrier、可替换的 WATCH 来源和受控工作代理。基准分别覆盖一万个 parked 条目、五千节点/五万驻留的全量域计算与增量重标热路径，以及两百个候选节点的 victim 前缀扫描。[真实 v1 运行快照](samples/v1/README.md)

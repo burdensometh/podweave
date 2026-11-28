@@ -119,3 +119,35 @@ func TestTornTailRepairedButCommittedCorruptionRejected(t *testing.T) {
 		t.Fatal("modified framed record was accepted")
 	}
 }
+
+func TestDeltasServeExactContiguousWindow(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(t.TempDir(), Options{Retention: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	record(ctx, store, "a", 1)
+	record(ctx, store, "b", 2)
+	if deltas, latest, err := store.Deltas(0); err != nil || latest != 2 || len(deltas) != 0 {
+		t.Fatalf("zero watermark %+v %d %v", deltas, latest, err)
+	}
+	if deltas, latest, err := store.Deltas(1); err != nil || latest != 2 || len(deltas) != 1 || deltas[0].Version != 2 {
+		t.Fatalf("caught-up read %+v %d %v", deltas, latest, err)
+	}
+	for i, id := range []string{"c", "d", "e"} {
+		if _, err := record(ctx, store, id, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the last three versions remain; an older watermark cannot be served.
+	if deltas, latest, err := store.Deltas(2); err != nil || latest != 5 || len(deltas) != 3 || deltas[0].Version != 3 {
+		t.Fatalf("windowed read %+v %d %v", deltas, latest, err)
+	}
+	if deltas, latest, err := store.Deltas(1); err != nil || latest != 5 || len(deltas) != 0 {
+		t.Fatalf("compacted watermark should force a rebuild: %+v %d %v", deltas, latest, err)
+	}
+	if deltas, latest, err := store.Deltas(5); err != nil || latest != 5 || len(deltas) != 0 {
+		t.Fatalf("latest watermark %+v %d %v", deltas, latest, err)
+	}
+}
