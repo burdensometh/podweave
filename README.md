@@ -36,6 +36,8 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 ## 调度与恢复
 
 - `queue.Admit` 保存提交序。领取按优先级、提交序号和 Pod UID，命名空间限制同时有效的尝试数。过期、队列轮转和 Pod 版本变化会使旧尝试失效。PARKED 条目保存原因、失败次数和下一次重试时间。
+- `borrowingNamespaces` 列出的命名空间把空闲本额时隙并入共享池：列表内命名空间的可运行 Pod 在本额占满时可领取对端空闲时隙，列表外命名空间既不出借也不借入。每条在途尝试在 `slotLender` 持久化其占用时隙的归属命名空间，同一出借时隙只归一条活跃尝试，`GET /v1/queue` 的各命名空间行以 `homeClaims`、`lent`、`borrowed`、`idleSlots` 展示实际归属。
+- 拥有本额的命名空间出现可运行 Pod 时，下一次领取先收回出借给对端的本额（优先于继续借入），收回在同一 Claim 事务内把借用方的旧尝试置回 ADMITTED 并标记 `SlotReclaimed`：旧尝试既不能 `TryBind` 也不能发起抢占（ABA 失效），其 Pod 保留原提交序号且不产生退避，可立即重新领取。
 - `topology.Rank` 从同一库存水位筛选 Ready、可调度和标签/taint 合规的节点。可放域即使暂时资源不足也参与域计数。按 zone 计算同命名空间匹配 selector 的现存绑定，用拟放域放入后的数量减去放入前最低域计数。选择低倾斜、剩余资源向量较小及 UID 排序靠前的节点。筛选结果可从规划 API 复算。
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
@@ -51,7 +53,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 | `GET /healthz`、`GET /v1/inventory` | 当前水位、Node/Pod/PDB 库存 |
 | `PUT /v1/nodes`、`POST /v1/nodes/retire` | Node 当前状态和代际退休 |
 | `PUT /v1/pods`、`PUT /v1/pdbs` | Pod 入队和 PDB 写入 |
-| `GET /v1/queue`、`GET /v1/pdbs` | 排序的队列、各命名空间时隙、预算人口与在途扣减 |
+| `GET /v1/queue`、`GET /v1/pdbs` | 排序的队列、各命名空间时隙（本额/出借/借入/空闲归属）、预算人口与在途扣减 |
 | `GET /v1/plan/{pod}` | 从同一水位生成的放置和可能的抢占说明 |
 | `GET /v1/bindings`、`GET /v1/capacity/{node}` | 实际绑定和节点的容量三分量 |
 | `GET /v1/nominations`、`POST /v1/nominations/cancel` | 预留及取消 |

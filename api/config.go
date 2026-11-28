@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -20,6 +21,7 @@ type Config struct {
 	SchedulerIntervalMS int            `json:"schedulerIntervalMs"`
 	DefaultSlots        int            `json:"defaultSlots"`
 	NamespaceSlots      map[string]int `json:"namespaceSlots,omitempty"`
+	BorrowingNamespaces []string       `json:"borrowingNamespaces,omitempty"`
 	ClaimLeaseMS        int            `json:"claimLeaseMs"`
 	QueueBackoffMS      int            `json:"queueBackoffMs"`
 	QueueMaxBackoffMS   int            `json:"queueMaxBackoffMs"`
@@ -52,9 +54,10 @@ func Load(path string) (Config, error) {
 func (c Config) QueuePolicy() queue.Policy {
 	return queue.Policy{
 		DefaultSlots: c.DefaultSlots, NamespaceSlots: c.NamespaceSlots,
-		Lease:      time.Duration(c.ClaimLeaseMS) * time.Millisecond,
-		Backoff:    time.Duration(c.QueueBackoffMS) * time.Millisecond,
-		MaxBackoff: time.Duration(c.QueueMaxBackoffMS) * time.Millisecond,
+		BorrowingNamespaces: slices.Clone(c.BorrowingNamespaces),
+		Lease:               time.Duration(c.ClaimLeaseMS) * time.Millisecond,
+		Backoff:             time.Duration(c.QueueBackoffMS) * time.Millisecond,
+		MaxBackoff:          time.Duration(c.QueueMaxBackoffMS) * time.Millisecond,
 	}
 }
 

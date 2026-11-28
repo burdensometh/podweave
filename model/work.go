@@ -22,6 +22,10 @@ const (
 	DrainBlocked   = "Blocked"
 	DrainWaiting   = "WaitingTermination"
 	DrainCompleted = "Completed"
+
+	// ReclaimReason marks an in-flight attempt invalidated because the namespace
+	// owning its borrowed slot recalled the slot for one of its own pods.
+	ReclaimReason = "SlotReclaimed"
 )
 
 type QueueEntry struct {
@@ -36,6 +40,10 @@ type QueueEntry struct {
 	NotBefore      time.Time `json:"notBefore,omitempty"`
 	Reason         string    `json:"reason,omitempty"`
 	Failures       int       `json:"failures"`
+	// SlotLender records the namespace whose home slot backs an in-flight
+	// attempt. Empty means the attempt occupies its own namespace's home slot.
+	// A lent slot is always owned by exactly one live claim.
+	SlotLender string `json:"slotLender,omitempty"`
 }
 
 type Claim struct {
@@ -55,6 +63,7 @@ func (q *QueueEntry) LeaveClaim(state, reason string) {
 	q.ClaimVersion = 0
 	q.ExpiresAt = time.Time{}
 	q.NotBefore = time.Time{}
+	q.SlotLender = ""
 }
 
 type Binding struct {

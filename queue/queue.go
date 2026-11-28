@@ -13,9 +13,12 @@ import (
 type Policy struct {
 	DefaultSlots   int            `json:"defaultSlots"`
 	NamespaceSlots map[string]int `json:"namespaceSlots,omitempty"`
-	Lease          time.Duration  `json:"lease"`
-	Backoff        time.Duration  `json:"backoff"`
-	MaxBackoff     time.Duration  `json:"maxBackoff"`
+	// BorrowingNamespaces names the namespaces whose idle home slots form a
+	// shared pool. Only a listed namespace can lend an idle slot or borrow one.
+	BorrowingNamespaces []string      `json:"borrowingNamespaces,omitempty"`
+	Lease               time.Duration `json:"lease"`
+	Backoff             time.Duration `json:"backoff"`
+	MaxBackoff          time.Duration `json:"maxBackoff"`
 }
 
 func (p Policy) Validate() error {
@@ -28,6 +31,13 @@ func (p Policy) Validate() error {
 			return model.Invalid("namespace slot override")
 		}
 	}
+	seen := make(map[string]bool, len(p.BorrowingNamespaces))
+	for _, ns := range p.BorrowingNamespaces {
+		if !model.Label(ns) || seen[ns] {
+			return model.Invalid("borrowing namespace entry")
+		}
+		seen[ns] = true
+	}
 	return nil
 }
 
@@ -36,6 +46,15 @@ func (p Policy) Slots(namespace string) int {
 		return n
 	}
 	return p.DefaultSlots
+}
+
+func (p Policy) borrowing(namespace string) bool {
+	for _, ns := range p.BorrowingNamespaces {
+		if ns == namespace {
+			return true
+		}
+	}
+	return false
 }
 
 type Queue struct {
@@ -77,35 +96,6 @@ func Ordered(w model.World) []model.QueueEntry {
 	return rows
 }
 
-func nextEntry(w *model.World, policy Policy, now time.Time) (model.QueueEntry, bool) {
-	busy := make(map[string]int)
-	for _, q := range w.Queue {
-		if q.State == model.Claimed && now.Before(q.ExpiresAt) {
-			busy[w.Pods[q.PodUID].Namespace]++
-		}
-	}
-	for _, q := range Ordered(*w) {
-		switch q.State {
-		case model.Admitted:
-		case model.Parked:
-			if now.Before(q.NotBefore) {
-				continue
-			}
-		case model.Claimed:
-			if now.Before(q.ExpiresAt) {
-				continue
-			}
-		default:
-			continue
-		}
-		ns := w.Pods[q.PodUID].Namespace
-		if busy[ns] < policy.Slots(ns) {
-			return q, true
-		}
-	}
-	return model.QueueEntry{}, false
-}
-
 func (q Queue) ClaimNext(ctx context.Context, id, owner string, now time.Time) (model.Claim, state.Result, error) {
 	if !model.Token(owner) || now.IsZero() {
 		return model.Claim{}, state.Result{}, model.Invalid("claim owner or time")
@@ -113,10 +103,20 @@ func (q Queue) ClaimNext(ctx context.Context, id, owner string, now time.Time) (
 	cmd := state.Command{ID: id, Kind: "Claim", Subject: owner}
 	var claim model.Claim
 	result, err := q.Store.Commit(ctx, cmd, func(w *model.World, event *model.Event) error {
-		next, ok := nextEntry(w, q.Policy, now)
+		decision, ok := planClaim(w, q.Policy, now)
 		if !ok {
 			return model.ErrNoChange
 		}
+		if decision.reclaim != nil {
+			// Invalidate the in-flight attempt that borrowed the home slot. Its
+			// pod falls back to ADMITTED with the same submit sequence and no
+			// backoff, so the old claim can neither bind nor preempt.
+			victim := *decision.reclaim
+			victim.LeaveClaim(model.Admitted, model.ReclaimReason)
+			w.Queue[victim.PodUID] = victim
+			event.Reason = decision.entry.PodUID
+		}
+		next := decision.entry
 		if next.Attempt == ^uint64(0) {
 			return model.Invalid("attempt counter exhausted")
 		}
@@ -125,6 +125,7 @@ func (q Queue) ClaimNext(ctx context.Context, id, owner string, now time.Time) (
 		next.ClaimOwner = owner
 		next.ExpiresAt = now.UTC().Add(q.Policy.Lease)
 		next.ClaimVersion = w.Version
+		next.SlotLender = decision.lender
 		w.Queue[next.PodUID] = next
 		event.Reason = next.PodUID
 		claim = next.Claim()

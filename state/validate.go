@@ -30,6 +30,9 @@ func Validate(w model.World) error {
 	if err := validateQueue(w); err != nil {
 		return err
 	}
+	if err := validateSlotLending(w); err != nil {
+		return err
+	}
 	if err := validateBindings(w); err != nil {
 		return err
 	}
@@ -93,7 +96,7 @@ func validateQueue(w model.World) error {
 		if hasBinding != (q.State == model.Bound) || p.Terminated != (q.State == model.Finished) {
 			return model.Invalid("queue lifecycle differs from binding")
 		}
-		if q.State != model.Claimed && (q.ClaimOwner != "" || q.ClaimVersion != 0 || !q.ExpiresAt.IsZero()) {
+		if q.State != model.Claimed && (q.ClaimOwner != "" || q.ClaimVersion != 0 || !q.ExpiresAt.IsZero() || q.SlotLender != "") {
 			return model.Invalid("only active claims hold a lease")
 		}
 		if q.State != model.Parked && !q.NotBefore.IsZero() {
@@ -116,6 +119,26 @@ func validateQueue(w model.World) error {
 			}
 		default:
 			return model.Invalid("unknown queue state")
+		}
+	}
+	return nil
+}
+
+// validateSlotLending enforces the structural part of the slot-lending model
+// without any queue policy: every SlotLender reference is a live, foreign
+// claim (the claimant pod exists and belongs to another namespace). Single
+// ownership and home-slot capacity are policy facts enforced atomically in
+// planClaim when a claim is acquired; the lender namespace itself comes from
+// policy and need not currently host any pod.
+func validateSlotLending(w model.World) error {
+	for uid, q := range w.Queue {
+		if q.SlotLender == "" {
+			continue
+		}
+		pod, found := w.Pods[uid]
+		if !found || q.State != model.Claimed || !model.Label(q.SlotLender) ||
+			q.SlotLender == pod.Namespace {
+			return model.Invalid("slot lender must back a live foreign claim")
 		}
 	}
 	return nil

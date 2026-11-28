@@ -8,6 +8,10 @@
   "namespaceSlots": {
     "batch": 1
   },
+  "borrowingNamespaces": [
+    "batch",
+    "demo"
+  ],
   "claimLeaseMs": 15000,
   "queueBackoffMs": 1000,
   "queueMaxBackoffMs": 10000

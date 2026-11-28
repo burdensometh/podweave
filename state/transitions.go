@@ -104,6 +104,12 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 			next.PodVersion < old.PodVersion || next.Attempt < old.Attempt {
 			return model.Invalid("queue cursor moved backwards")
 		}
+		if next.SlotLender != "" {
+			if next.State != model.Claimed || !model.Label(next.SlotLender) ||
+				next.SlotLender == w.Pods[uid].Namespace {
+				return model.Invalid("slot lender must back a live foreign claim")
+			}
+		}
 		switch {
 		case next.Attempt != old.Attempt:
 			if e.Kind != "Claim" || e.Reason != uid || next.Attempt != old.Attempt+1 ||
@@ -112,6 +118,12 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 			}
 		case next.State == model.Claimed:
 			return model.Invalid("claimed row should change only at acquisition")
+		case old.State == model.Claimed && next.State == model.Admitted:
+			// A claim reclaimed by the slot owner is invalidated inside the
+			// Claim transaction that hands the home slot to a local pod.
+			if e.Kind != "Claim" || next.Reason != model.ReclaimReason || next.Attempt != old.Attempt {
+				return model.Invalid("claim reclaimed outside its slot recall")
+			}
 		case next.State == model.Bound && e.Kind != "Bound" && e.Kind != "NominationBound":
 			return model.Invalid("queue finished claim without a binding")
 		case next.State == model.Finished && e.Kind != "TerminationObserved":
