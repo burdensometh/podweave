@@ -72,7 +72,8 @@ func (a *App) plan(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := PlanView{Placement: topology.Rank(w, pod)}
-	if view.Placement.Selected == nil && w.Queue[pod.UID].State != model.Bound {
+	waiting := view.Placement.Affinity != nil && view.Placement.Affinity.Waiting
+	if view.Placement.Selected == nil && w.Queue[pod.UID].State != model.Bound && !waiting {
 		plan := disruption.Plan(w, pod)
 		view.Preemption = &plan
 	}

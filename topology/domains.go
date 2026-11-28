@@ -21,12 +21,14 @@ type Snapshot struct {
 	NodeZones map[string]string
 	Usage     map[string]model.Vector
 	Holds     map[string]model.Nomination
+	Affinity  AffinityView
 }
 
 func Domains(w model.World, pod model.PodSpec) Snapshot {
 	view := Snapshot{
 		World: w, Pod: pod, Domains: map[string]Domain{}, NodeZones: map[string]string{},
 		Usage: map[string]model.Vector{}, Holds: map[string]model.Nomination{},
+		Affinity: resolveAffinity(w, pod, nil),
 	}
 	for uid, node := range w.Nodes {
 		if !node.Eligible(pod) {
@@ -97,7 +99,12 @@ func (h *Hypothesis) Remove(uid string) error {
 }
 
 func (h *Hypothesis) Assess(owner string) Candidate {
-	return h.view.assess(h.nodeUID, h.domains, h.used, owner)
+	// Preemption may evict a currently-Ready member; the pod's affinity must
+	// resolve against the post-eviction inventory rather than re-anchor on a
+	// victim that is about to terminate.
+	view := h.view
+	view.Affinity = resolveAffinity(view.World, view.Pod, h.removed)
+	return view.assess(h.nodeUID, h.domains, h.used, owner)
 }
 
 func (h *Hypothesis) Evidence() []Domain { return SortedDomains(h.domains) }

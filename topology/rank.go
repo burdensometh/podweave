@@ -13,6 +13,8 @@ const (
 	NodeCordoned         = "NodeCordoned"
 	SelectorMismatch     = "NodeSelector"
 	UntoleratedTaint     = "UntoleratedTaint"
+	AffinityMismatch     = "AffinityMismatch"
+	AffinityWaiting      = "AffinityWaiting"
 	InsufficientCapacity = "InsufficientCapacity"
 	SpreadViolation      = "SpreadViolation"
 )
@@ -29,13 +31,14 @@ type Candidate struct {
 }
 
 type Plan struct {
-	APIVersion string      `json:"apiVersion"`
-	Version    uint64      `json:"resourceVersion"`
-	PodUID     string      `json:"podUid"`
-	PodVersion uint64      `json:"podVersion"`
-	Domains    []Domain    `json:"domains"`
-	Candidates []Candidate `json:"candidates"`
-	Selected   *Candidate  `json:"selected,omitempty"`
+	APIVersion string        `json:"apiVersion"`
+	Version    uint64        `json:"resourceVersion"`
+	PodUID     string        `json:"podUid"`
+	PodVersion uint64        `json:"podVersion"`
+	Affinity   *AffinityView `json:"affinity,omitempty"`
+	Domains    []Domain      `json:"domains"`
+	Candidates []Candidate   `json:"candidates"`
+	Selected   *Candidate    `json:"selected,omitempty"`
 }
 
 func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vector, owner string) Candidate {
@@ -48,6 +51,11 @@ func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vecto
 		c.Reason = NodeCordoned
 	case !v.Pod.NodeSelector.Matches(node.Labels):
 		c.Reason = SelectorMismatch
+	case v.Pod.Affinity != nil && !v.Affinity.Allows(node.Zone):
+		// Affinity is checked after the explicit node selector but before
+		// capacity and spread, so the remaining rules still apply within the
+		// permitted domains.
+		c.Reason = v.Affinity.Reason()
 	default:
 		if !node.Eligible(v.Pod) {
 			c.Reason = UntoleratedTaint
@@ -109,6 +117,10 @@ func Rank(w model.World, pod model.PodSpec) Plan {
 	plan := Plan{
 		APIVersion: model.Version, Version: w.Version, PodUID: pod.UID, PodVersion: pod.ResourceVersion,
 		Domains: SortedDomains(view.Domains), Candidates: make([]Candidate, 0, len(w.Nodes)),
+	}
+	if pod.Affinity != nil {
+		affinity := view.Affinity
+		plan.Affinity = &affinity
 	}
 	for uid := range w.Nodes {
 		plan.Candidates = append(plan.Candidates, view.Assess(uid, pod.UID))

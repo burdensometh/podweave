@@ -155,18 +155,33 @@ type SpreadRule struct {
 	MaxSkew  int      `json:"maxSkew"`
 }
 
+// Affinity restricts a pod to the zone of its same-namespace anchors. Selector
+// names the anchor pods by label. A pod whose own labels satisfy Selector is
+// self-matching and may bootstrap the first anchor when none exists yet.
+type AffinityRule struct {
+	Selector Selector `json:"selector"`
+}
+
+func (a AffinityRule) Validate() error {
+	if len(a.Selector) == 0 {
+		return Invalid("affinity selector is empty")
+	}
+	return a.Selector.Validate()
+}
+
 type PodSpec struct {
-	UID             string      `json:"uid"`
-	Namespace       string      `json:"namespace"`
-	Name            string      `json:"name"`
-	ResourceVersion uint64      `json:"resourceVersion"`
-	Priority        int         `json:"priority"`
-	Requests        Vector      `json:"requests"`
-	Labels          Selector    `json:"labels,omitempty"`
-	NodeSelector    Selector    `json:"nodeSelector,omitempty"`
-	Tolerates       []string    `json:"tolerates,omitempty"`
-	Spread          *SpreadRule `json:"spread,omitempty"`
-	Terminated      bool        `json:"terminated,omitempty"`
+	UID             string        `json:"uid"`
+	Namespace       string        `json:"namespace"`
+	Name            string        `json:"name"`
+	ResourceVersion uint64        `json:"resourceVersion"`
+	Priority        int           `json:"priority"`
+	Requests        Vector        `json:"requests"`
+	Labels          Selector      `json:"labels,omitempty"`
+	NodeSelector    Selector      `json:"nodeSelector,omitempty"`
+	Tolerates       []string      `json:"tolerates,omitempty"`
+	Spread          *SpreadRule   `json:"spread,omitempty"`
+	Affinity        *AffinityRule `json:"affinity,omitempty"`
+	Terminated      bool          `json:"terminated,omitempty"`
 }
 
 func (p PodSpec) Validate() error {
@@ -187,6 +202,11 @@ func (p PodSpec) Validate() error {
 	if err := validateTerms(p.Tolerates); err != nil {
 		return err
 	}
+	if p.Affinity != nil {
+		if err := p.Affinity.Validate(); err != nil {
+			return err
+		}
+	}
 	if p.Spread != nil {
 		if len(p.Spread.Selector) == 0 || p.Spread.MaxSkew < 1 || p.Spread.MaxSkew > 10000 {
 			return Invalid("spread selector or skew")
@@ -204,6 +224,11 @@ func (p PodSpec) Clone() PodSpec {
 		rule := *p.Spread
 		rule.Selector = maps.Clone(rule.Selector)
 		p.Spread = &rule
+	}
+	if p.Affinity != nil {
+		rule := *p.Affinity
+		rule.Selector = maps.Clone(rule.Selector)
+		p.Affinity = &rule
 	}
 	return p
 }

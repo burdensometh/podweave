@@ -97,9 +97,14 @@ func (c Controller) schedule(ctx context.Context, w model.World, claim model.Cla
 		c.Hooks.BeforePlacement(claim, plan)
 	}
 	var err error
-	if plan.Selected != nil {
+	switch {
+	case plan.Selected != nil:
 		_, err = c.Binder.TryBind(ctx, Operation("bind", claim, w.Version), claim, plan, c.Clock.Now())
-	} else {
+	case plan.Affinity != nil && plan.Affinity.Waiting:
+		// No same-namespace Ready anchor and this pod cannot bootstrap one.
+		// Preemption must not invent a different domain while it waits.
+		_, err = c.Queue.Park(ctx, Operation("park", claim, w.Version), claim, topology.AffinityWaiting, c.Clock.Now(), &w.Version)
+	default:
 		alternative := disruption.Plan(w, pod)
 		if alternative.Selected != nil {
 			_, err = c.Planner.Nominate(ctx, Operation("reserve", claim, w.Version), claim, alternative, c.Clock.Now())

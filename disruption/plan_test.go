@@ -34,6 +34,38 @@ func TestPDBReadyHeldResolvesAgainstAllMatchingBudgets(t *testing.T) {
 	}
 }
 
+func TestPreemptionRespectsAffinityAnchorZone(t *testing.T) {
+	w := model.Empty()
+	// Two zones, each with one node holding a full low-priority victim.
+	for _, id := range []string{"na", "nb"} {
+		zone := "zone-a"
+		if id == "nb" {
+			zone = "zone-b"
+		}
+		w.Nodes[id] = model.NodeRecord{UID: id, Name: id, Zone: zone, Ready: true,
+			Allocatable: model.Vector{CPU: 101, Memory: 1 << 20, Slots: 2}}
+		victim := "victim-" + id
+		w.Pods[victim] = model.PodSpec{UID: victim, Namespace: "demo", Priority: 0}
+		w.Bindings[victim] = model.Binding{PodUID: victim, NodeUID: id,
+			Requests: model.Vector{CPU: 100, Slots: 1}, Ready: true}
+	}
+	// A Ready anchor sits in zone-b; the high pod must only preempt there.
+	w.Pods["anchor"] = model.PodSpec{UID: "anchor", Namespace: "demo", Labels: model.Selector{"app": "web"}}
+	w.Bindings["anchor"] = model.Binding{PodUID: "anchor", NodeUID: "nb", Requests: model.Vector{CPU: 1, Slots: 1}, Ready: true}
+	pod := model.PodSpec{UID: "high", Name: "high", Namespace: "demo", Priority: 100,
+		Labels: model.Selector{"app": "web"}, Requests: model.Vector{CPU: 50, Slots: 1},
+		Affinity: &model.AffinityRule{Selector: model.Selector{"app": "web"}}}
+	plan := Plan(w, pod)
+	if plan.Selected == nil || plan.Selected.NodeUID != "nb" {
+		t.Fatalf("preemption should target the anchor zone only: %+v", plan.Selected)
+	}
+	for _, c := range plan.Candidates {
+		if c.NodeUID == "na" && c.Reason != "AffinityMismatch" {
+			t.Fatalf("non-anchor candidate should be AffinityMismatch: %+v", c)
+		}
+	}
+}
+
 func BenchmarkVictimPrefix(b *testing.B) {
 	w := model.Empty()
 	for i := range 200 {
