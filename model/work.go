@@ -36,6 +36,10 @@ type QueueEntry struct {
 	NotBefore      time.Time `json:"notBefore,omitempty"`
 	Reason         string    `json:"reason,omitempty"`
 	Failures       int       `json:"failures"`
+	// BlockedBudgets records the PDB UIDs that blocked preemption when the
+	// entry was parked for BudgetBlocked. Only those budgets becoming
+	// available may wake the entry before its retry time.
+	BlockedBudgets []string `json:"blockedBudgets,omitempty"`
 }
 
 type Claim struct {
@@ -55,6 +59,7 @@ func (q *QueueEntry) LeaveClaim(state, reason string) {
 	q.ClaimVersion = 0
 	q.ExpiresAt = time.Time{}
 	q.NotBefore = time.Time{}
+	q.BlockedBudgets = nil
 }
 
 type Binding struct {

@@ -3,6 +3,7 @@ package binding
 import (
 	"context"
 
+	"podweave/disruption"
 	"podweave/model"
 	"podweave/queue"
 	"podweave/state"
@@ -36,7 +37,7 @@ func (b Binder) Confirm(ctx context.Context, op string, report model.AgentEvent)
 			w.Bindings[report.PodUID] = current
 			pod := w.Pods[report.PodUID]
 			if report.Ready {
-				queue.Wake(w, nil, pod.Namespace, "ReadinessChanged")
+				disruption.WakeBudgets(w, pod.Namespace, disruption.Matching(*w, pod), "ReadinessChanged")
 				event.Reason = "Ready"
 			} else {
 				event.Reason = "Unready"

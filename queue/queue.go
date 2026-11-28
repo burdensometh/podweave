@@ -161,7 +161,7 @@ func Current(w *model.World, claim model.Claim, now time.Time) (model.QueueEntry
 	return q, nil
 }
 
-func (q Queue) Park(ctx context.Context, id string, claim model.Claim, reason string, now time.Time, expected *uint64) (state.Result, error) {
+func (q Queue) Park(ctx context.Context, id string, claim model.Claim, reason string, budgets []string, now time.Time, expected *uint64) (state.Result, error) {
 	if !model.Token(reason) {
 		return state.Result{}, model.Invalid("park reason")
 	}
@@ -174,14 +174,14 @@ func (q Queue) Park(ctx context.Context, id string, claim model.Claim, reason st
 		if err != nil {
 			return err
 		}
-		ParkEntry(&row, reason, now, q.Policy)
+		ParkEntry(&row, reason, budgets, now, q.Policy)
 		w.Queue[row.PodUID] = row
 		event.Reason = reason
 		return nil
 	})
 }
 
-func ParkEntry(row *model.QueueEntry, reason string, now time.Time, policy Policy) {
+func ParkEntry(row *model.QueueEntry, reason string, budgets []string, now time.Time, policy Policy) {
 	row.Failures = min(row.Failures+1, 64)
 	delay := policy.Backoff
 	for i := 1; i < row.Failures && delay < policy.MaxBackoff; i++ {
@@ -189,6 +189,9 @@ func ParkEntry(row *model.QueueEntry, reason string, now time.Time, policy Polic
 	}
 	row.LeaveClaim(model.Parked, reason)
 	row.NotBefore = now.UTC().Add(delay)
+	if reason == "BudgetBlocked" {
+		row.BlockedBudgets = slices.Clone(budgets)
+	}
 }
 
 func Wake(w *model.World, node *model.NodeRecord, namespace string, reason string) int {

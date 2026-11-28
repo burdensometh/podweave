@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 
+	"podweave/disruption"
 	"podweave/model"
 	"podweave/queue"
 	"podweave/state"
@@ -141,7 +142,7 @@ func (i Inventory) ApplyPDB(ctx context.Context, operation string, p model.PDB) 
 		p.ResourceVersion = w.Version
 		p.Selector = maps.Clone(p.Selector)
 		w.PDBs[p.UID] = p
-		if count := queue.Wake(w, nil, p.Namespace, "BudgetChanged"); count > 0 {
+		if count := disruption.WakeBudgets(w, p.Namespace, map[string]bool{p.UID: true}, "BudgetChanged"); count > 0 {
 			e.Reason = fmt.Sprintf("Wake:%d", count)
 		}
 		return nil

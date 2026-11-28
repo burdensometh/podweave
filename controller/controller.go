@@ -108,7 +108,11 @@ func (c Controller) schedule(ctx context.Context, w model.World, claim model.Cla
 			if len(plan.Domains) == 0 {
 				reason = "NoEligibleDomain"
 			}
-			_, err = c.Queue.Park(ctx, Operation("park", claim, w.Version), claim, reason, c.Clock.Now(), &w.Version)
+			var budgets []string
+			if reason == "BudgetBlocked" {
+				budgets = alternative.BlockedBy
+			}
+			_, err = c.Queue.Park(ctx, Operation("park", claim, w.Version), claim, reason, budgets, c.Clock.Now(), &w.Version)
 		}
 	}
 	if err != nil && ignorable(err) {

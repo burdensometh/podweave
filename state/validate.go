@@ -99,6 +99,16 @@ func validateQueue(w model.World) error {
 		if q.State != model.Parked && !q.NotBefore.IsZero() {
 			return model.Invalid("only parked pods have a retry time")
 		}
+		// States written before blockage records existed park BudgetBlocked
+		// without one; those entries simply wait for their regular retry.
+		if len(q.BlockedBudgets) > 0 && (q.State != model.Parked || q.Reason != "BudgetBlocked") {
+			return model.Invalid("blocking budgets require a budget-blocked park")
+		}
+		for i, budget := range q.BlockedBudgets {
+			if !model.Token(budget) || slices.Contains(q.BlockedBudgets[:i], budget) {
+				return model.Invalid("blocking budget identity")
+			}
+		}
 		switch q.State {
 		case model.Admitted, model.Bound, model.Finished:
 		case model.Claimed:

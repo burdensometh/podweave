@@ -49,6 +49,10 @@ func (w World) Clone() World {
 		next.PDBs[key] = p
 	}
 	next.Queue = maps.Clone(w.Queue)
+	for key, q := range next.Queue {
+		q.BlockedBudgets = slices.Clone(q.BlockedBudgets)
+		next.Queue[key] = q
+	}
 	next.Bindings = maps.Clone(w.Bindings)
 	next.Nominations = maps.Clone(w.Nominations)
 	for key, n := range next.Nominations {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -38,6 +39,9 @@ type PreemptionPlan struct {
 	Selected     *Alternative  `json:"selected,omitempty"`
 	PrefixChecks int           `json:"prefixChecks"`
 	Reason       string        `json:"reason"`
+	// BlockedBy is the sorted union of budgets that refused a candidate
+	// prefix. It is only set when the plan Reason is BudgetBlocked.
+	BlockedBy []string `json:"blockedBy,omitempty"`
 }
 
 func preemptionOrder(a, b Alternative) int {
@@ -66,6 +70,7 @@ func Plan(w model.World, pod model.PodSpec) PreemptionPlan {
 		}
 	}
 	plan := PreemptionPlan{APIVersion: model.Version, Version: w.Version, PodUID: pod.UID, PodVersion: pod.ResourceVersion, Candidates: []Alternative{}, Reason: "NoPreemptionFit"}
+	blocked := map[string]bool{}
 	nodeIDs := make([]string, 0, len(view.NodeZones))
 	for uid := range view.NodeZones {
 		nodeIDs = append(nodeIDs, uid)
@@ -103,6 +108,9 @@ func Plan(w model.World, pod model.PodSpec) PreemptionPlan {
 			if len(alt.BlockedBy) > 0 {
 				alt.Reason = "BudgetBlocked"
 				plan.Reason = alt.Reason
+				for _, budget := range alt.BlockedBy {
+					blocked[budget] = true
+				}
 				// Every subsequent prefix contains this unaffordable prefix.
 				break
 			}
@@ -117,6 +125,8 @@ func Plan(w model.World, pod model.PodSpec) PreemptionPlan {
 	}
 	if plan.Selected != nil {
 		plan.Reason = "PreemptionFits"
+	} else if len(blocked) > 0 {
+		plan.BlockedBy = slices.Sorted(maps.Keys(blocked))
 	}
 	return plan
 }
@@ -218,7 +228,7 @@ func CancelIn(w *model.World, n model.Nomination, reason string, now time.Time, 
 	n.State, n.Reason, n.Held, n.ResourceVersion = model.NominationCancelled, reason, model.Vector{}, w.Version
 	w.Nominations[n.PodUID] = n
 	row := w.Queue[n.PodUID]
-	queue.ParkEntry(&row, reason, now, policy)
+	queue.ParkEntry(&row, reason, nil, now, policy)
 	w.Queue[n.PodUID] = row
 }
 
