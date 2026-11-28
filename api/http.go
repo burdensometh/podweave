@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"podweave/model"
 	"podweave/state"
@@ -143,7 +144,21 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) {
 		problem(w, model.Invalid("event limit"), 0)
 		return
 	}
-	page, err := a.Store.Events(after, int(limit))
+	filter, err := parseScope(r)
+	if err != nil {
+		problem(w, err, 0)
+		return
+	}
+	if filter.Namespace == "" && filter.All() {
+		page, err := a.Store.Events(after, int(limit))
+		if err != nil {
+			problem(w, err, page.OldestCursor)
+			return
+		}
+		jsonResponse(w, http.StatusOK, page)
+		return
+	}
+	page, err := a.Store.EventsFiltered(after, int(limit), filter)
 	if err != nil {
 		problem(w, err, page.OldestCursor)
 		return
@@ -152,13 +167,34 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) {
 }
 
 type WatchFrame struct {
-	Type         string       `json:"type"`
-	Event        *model.Event `json:"event,omitempty"`
-	OldestCursor uint64       `json:"oldestCursor,omitempty"`
+	Type            string       `json:"type"`
+	Event           *model.Event `json:"event,omitempty"`
+	OldestCursor    uint64       `json:"oldestCursor,omitempty"`
+	ResourceVersion uint64       `json:"resourceVersion,omitempty"`
+}
+
+// parseScope reads the optional inventory selection shared by LIST, paged
+// events and watch streams. Absent parameters preserve the unfiltered v1 view.
+func parseScope(r *http.Request) (state.Filter, error) {
+	raw := r.URL.Query()["kinds"]
+	var kinds []string
+	for _, group := range raw {
+		for _, kind := range strings.Split(group, ",") {
+			if kind = strings.TrimSpace(kind); kind != "" {
+				kinds = append(kinds, kind)
+			}
+		}
+	}
+	return state.ParseFilter(r.URL.Query().Get("namespace"), kinds)
 }
 
 func (a *App) watch(w http.ResponseWriter, r *http.Request) {
 	after, err := bounded(r.URL.Query().Get("after"), 0)
+	if err != nil {
+		problem(w, err, 0)
+		return
+	}
+	filter, err := parseScope(r)
 	if err != nil {
 		problem(w, err, 0)
 		return
@@ -168,27 +204,96 @@ func (a *App) watch(w http.ResponseWriter, r *http.Request) {
 		problem(w, model.ErrUnavailable, 0)
 		return
 	}
-	page, err := a.Store.Events(after, 100)
-	if err != nil {
-		problem(w, err, page.OldestCursor)
-		return
+	filtered := filter.Namespace != "" || !filter.All()
+	// Validate the cursor against retention before committing to the stream so
+	// an already-compacted cursor fails with 410 instead of an open NDJSON body.
+	if !filtered {
+		if page, err := a.Store.Events(after, 100); err != nil {
+			problem(w, err, page.OldestCursor)
+			return
+		}
+	} else {
+		if page, err := a.Store.EventsFiltered(after, 100, filter); err != nil {
+			problem(w, err, page.OldestCursor)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
 	flush.Flush()
 	writer := json.NewEncoder(w)
+	if !filtered {
+		a.streamEvents(r.Context(), writer, flush, after)
+		return
+	}
+	a.streamFiltered(r.Context(), writer, flush, after, filter)
+}
+
+func encodeFrame(writer *json.Encoder, flush http.Flusher, frame WatchFrame) bool {
+	if err := writer.Encode(frame); err != nil {
+		return false
+	}
+	flush.Flush()
+	return true
+}
+
+// streamEvents keeps the original unfiltered v1 watch framing: one EVENT frame
+// per committed version and a RESET frame once the cursor leaves retention.
+func (a *App) streamEvents(ctx context.Context, writer *json.Encoder, flush http.Flusher, after uint64) {
+	page, err := a.Store.Events(after, 100)
+	if err != nil {
+		return
+	}
 	for {
 		for _, ev := range page.Events {
-			if err := writer.Encode(WatchFrame{Type: "EVENT", Event: &ev}); err != nil {
+			if !encodeFrame(writer, flush, WatchFrame{Type: "EVENT", Event: &ev}) {
 				return
 			}
-			flush.Flush()
 		}
 		after = page.Through
-		page, err = a.Store.Wait(r.Context(), after)
+		page, err = a.Store.Wait(ctx, after)
 		if errors.Is(err, model.ErrExpired) {
 			_ = writer.Encode(WatchFrame{Type: "RESET", OldestCursor: page.OldestCursor})
 			flush.Flush()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// streamFiltered emits only matching EVENT frames. BOOKMARK frames carry the
+// global watermark past commits that had no matching change, so reconnects
+// resume at the latest safe cursor even through long filtered-idle intervals.
+// A RESET frame is sent once retention compaction overtakes the stream.
+func (a *App) streamFiltered(ctx context.Context, writer *json.Encoder, flush http.Flusher, after uint64, filter state.Filter) {
+	cursor := after
+	page, err := a.Store.EventsFiltered(cursor, 100, filter)
+	if err != nil {
+		return
+	}
+	parkedFloor := page.OldestCursor
+	for {
+		for _, ev := range page.Events {
+			if !encodeFrame(writer, flush, WatchFrame{Type: "EVENT", Event: &ev}) {
+				return
+			}
+		}
+		cursor = page.Through
+		if !encodeFrame(writer, flush, WatchFrame{Type: "BOOKMARK", ResourceVersion: cursor}) {
+			return
+		}
+		// The floor baseline advances only with a delivered page, so a floor
+		// jump observed after parking means history compacted while waiting.
+		parkedFloor = page.OldestCursor
+		page, err = a.Store.AwaitFiltered(ctx, cursor, parkedFloor, filter)
+		if errors.Is(err, model.ErrExpired) {
+			// Retention compacted while the stream was parked; the missing
+			// history cannot be replayed, so the client must relist at scope.
+			if !encodeFrame(writer, flush, WatchFrame{Type: "RESET", OldestCursor: page.OldestCursor}) {
+				return
+			}
+			return
 		}
 		if err != nil {
 			return

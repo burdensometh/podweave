@@ -35,9 +35,37 @@ type InventoryView struct {
 	PDBs       map[string]model.PDB        `json:"pdbs"`
 }
 
-func (a *App) inventory(out http.ResponseWriter, _ *http.Request) {
+func (a *App) inventory(out http.ResponseWriter, r *http.Request) {
+	filter, err := parseScope(r)
+	if err != nil {
+		problem(out, err, 0)
+		return
+	}
 	w, err := a.Inventory.Snapshot()
-	respond(out, InventoryView{model.Version, w.Version, w.Nodes, w.Pods, w.PDBs}, err)
+	if err != nil {
+		respond(out, InventoryView{}, err)
+		return
+	}
+	view := InventoryView{APIVersion: model.Version, Version: w.Version,
+		Nodes: map[string]model.NodeRecord{}, Pods: map[string]model.PodSpec{}, PDBs: map[string]model.PDB{}}
+	if filter.Namespace == "" && filter.Wants(state.KindNodes) {
+		view.Nodes = w.Nodes
+	}
+	if filter.Wants(state.KindPods) {
+		for uid, pod := range w.Pods {
+			if filter.Namespace == "" || pod.Namespace == filter.Namespace {
+				view.Pods[uid] = pod
+			}
+		}
+	}
+	if filter.Wants(state.KindPDBs) {
+		for uid, budget := range w.PDBs {
+			if filter.Namespace == "" || budget.Namespace == filter.Namespace {
+				view.PDBs[uid] = budget
+			}
+		}
+	}
+	respond(out, view, nil)
 }
 
 func (a *App) budgets(out http.ResponseWriter, _ *http.Request) {

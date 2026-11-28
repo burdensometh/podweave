@@ -61,7 +61,9 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 | `GET /v1/events?after=N&limit=M`、`GET /v1/watch?after=N` | 保留事件分页或可重连 NDJSON 流 |
 | `GET /v1/operations/{id}`、`POST /v1/checkpoint` | 操作查回与状态检查点 |
 
-`podweave observe` 将库存 LIST 与长连接 WATCH 组合。断开或游标过期时重新 LIST，流输出分别保留触发事件和 relist 标记。退役对象仍保留旧 UID 的历史。
+`GET /v1/inventory`、`GET /v1/events` 和 `GET /v1/watch` 接受可选的 `namespace` 与 `kinds`（`nodes`、`pods`、`pdbs`，逗号分隔）筛选。命名空间选择不含集群作用域的 Node。筛选后的 WATCH 只投递匹配的 EVENT 帧；不匹配的提交以 `BOOKMARK` 帧推进全局水位，因此即使长区间内没有匹配变更，游标仍然可续接。重连后匹配事件按全局序号投递，非匹配序号的跳跃不会丢事件。保留窗口滑过游标时，分页与初始连接返回 410（带 `oldestCursor`），已连接的流收到 `RESET` 帧，客户端用同一筛选重新 LIST 恢复一致视图。Node 投影按 UID 区分代际：同名节点退休后再注册，旧 UID 的退休事件与新 UID 的加入事件各自独立。
+
+`podweave observe` 将库存 LIST 与长连接 WATCH 组合，支持 `-namespace` 和 `-kinds` 选择观察范围。断开或游标过期时按同一范围重新 LIST，流输出分别保留触发事件和 relist 标记。退役对象仍保留旧 UID 的历史。
 
 ## 演示和原生验证
 

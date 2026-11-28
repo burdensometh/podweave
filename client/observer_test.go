@@ -9,6 +9,7 @@ import (
 
 	"podweave/api"
 	"podweave/model"
+	"podweave/state"
 )
 
 type reconnectSource struct {
@@ -31,6 +32,14 @@ func (s *reconnectSource) OpenWatch(_ context.Context, version uint64) (Stream, 
 		return nil, errors.New("wrong watch watermark")
 	}
 	return s.streams[s.at-1], nil
+}
+
+func (s *reconnectSource) ListScoped(ctx context.Context, _ state.Filter) (api.InventoryView, error) {
+	return s.List(ctx)
+}
+
+func (s *reconnectSource) OpenScopedWatch(ctx context.Context, version uint64, _ state.Filter) (Stream, error) {
+	return s.OpenWatch(ctx, version)
 }
 
 type brokenWatch struct{}

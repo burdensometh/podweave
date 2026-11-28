@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"podweave/api"
 	"podweave/model"
+	"podweave/state"
 )
 
 type Stream interface {
@@ -18,6 +21,8 @@ type Stream interface {
 type InventorySource interface {
 	List(context.Context) (api.InventoryView, error)
 	OpenWatch(context.Context, uint64) (Stream, error)
+	ListScoped(context.Context, state.Filter) (api.InventoryView, error)
+	OpenScopedWatch(context.Context, uint64, state.Filter) (Stream, error)
 }
 
 func (c *Client) List(ctx context.Context) (api.InventoryView, error) {
@@ -28,6 +33,27 @@ func (c *Client) OpenWatch(ctx context.Context, version uint64) (Stream, error) 
 	return c.Watch(ctx, version)
 }
 
+// ListScoped fetches a consistent inventory view for the same namespace and
+// resource categories used by a filtered watch.
+func (c *Client) ListScoped(ctx context.Context, filter state.Filter) (api.InventoryView, error) {
+	query := url.Values{}
+	if filter.Namespace != "" {
+		query.Set("namespace", filter.Namespace)
+	}
+	if len(filter.Kinds) > 0 {
+		query.Set("kinds", strings.Join(filter.Kinds, ","))
+	}
+	path := "/v1/inventory"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return Get[api.InventoryView](ctx, c, path)
+}
+
+func (c *Client) OpenScopedWatch(ctx context.Context, version uint64, filter state.Filter) (Stream, error) {
+	return c.WatchFiltered(ctx, version, filter)
+}
+
 type InventoryObservation struct {
 	Inventory api.InventoryView `json:"inventory"`
 	Trigger   *model.Event      `json:"trigger,omitempty"`
@@ -35,8 +61,11 @@ type InventoryObservation struct {
 }
 
 type Observer struct {
-	Source  InventorySource
-	Retry   time.Duration
+	Source InventorySource
+	Retry  time.Duration
+	// Filter optionally scopes the observation to one namespace and resource
+	// categories. The zero value keeps the original unfiltered v1 behavior.
+	Filter  state.Filter
 	Observe func(InventoryObservation) error
 	Warn    func(error)
 }
@@ -87,26 +116,40 @@ func changesInventory(kind string) bool {
 	return false
 }
 
-func (o Observer) inventory(ctx context.Context, minVersion uint64) (api.InventoryView, error) {
-	view, err := o.Source.List(ctx)
+func (o Observer) scoped() bool { return o.Filter.Namespace != "" || !o.Filter.All() }
+
+func (o Observer) list(ctx context.Context) (api.InventoryView, error) {
+	view, err := func() (api.InventoryView, error) {
+		if o.scoped() {
+			return o.Source.ListScoped(ctx, o.Filter)
+		}
+		return o.Source.List(ctx)
+	}()
 	if err != nil {
 		return view, err
 	}
 	if view.APIVersion != model.Version || view.Nodes == nil || view.Pods == nil || view.PDBs == nil {
 		return view, model.Invalid("incomplete inventory view")
 	}
-	if view.Version < minVersion {
-		return view, model.Conflict("inventory view moved behind observed version")
-	}
 	return view, nil
 }
 
+func (o Observer) openWatch(ctx context.Context, version uint64) (Stream, error) {
+	if o.scoped() {
+		return o.Source.OpenScopedWatch(ctx, version, o.Filter)
+	}
+	return o.Source.OpenWatch(ctx, version)
+}
+
 func (o Observer) follow(ctx context.Context, current *observerState) error {
-	view, err := o.inventory(ctx, current.version)
+	view, err := o.list(ctx)
 	if err != nil {
 		return err
 	}
-	stream, err := o.Source.OpenWatch(ctx, view.Version)
+	if view.Version < current.version {
+		return model.Conflict("inventory view moved behind observed version")
+	}
+	stream, err := o.openWatch(ctx, view.Version)
 	if err != nil {
 		return err
 	}
@@ -121,20 +164,24 @@ func (o Observer) follow(ctx context.Context, current *observerState) error {
 		if err != nil {
 			return err
 		}
-		if event.Version != cursor+1 {
-			return fmt.Errorf("%w: inventory watch gap after %d", model.ErrExpired, cursor)
+		if event.Version <= cursor {
+			return fmt.Errorf("%w: inventory watch cursor moved backwards", model.ErrExpired)
 		}
 		cursor = event.Version
 		if cursor <= current.version || !changesInventory(event.Kind) {
 			continue
 		}
-		list, err := o.inventory(ctx, event.Version)
+		list, err := o.list(ctx)
 		if err != nil {
 			return err
+		}
+		if list.Version < event.Version {
+			return model.Conflict("inventory view moved behind observed version")
 		}
 		if err := o.Observe(InventoryObservation{Inventory: list, Trigger: &event}); err != nil {
 			return deliveryError{err}
 		}
 		current.version = list.Version
+		view = list
 	}
 }
