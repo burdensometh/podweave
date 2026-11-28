@@ -1,6 +1,8 @@
 package model
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,6 +12,19 @@ import (
 
 const Version = "podweave.io/v1"
 const MaxQuantity int64 = 1 << 50
+
+// Legacy resource dimensions carried by every v1 ledger. They remain first
+// class so frozen v1 checkpoints and WAL frames read back byte-for-byte.
+const (
+	ResourceCPU    = "cpuMillis"
+	ResourceMemory = "memoryBytes"
+	ResourceSlots  = "slots"
+)
+
+// LegacyResources is the dimension set used when a configuration omits one.
+func LegacyResources() []string {
+	return []string{ResourceCPU, ResourceMemory, ResourceSlots}
+}
 
 var (
 	ErrInvalid     = errors.New("invalid resource")
@@ -27,59 +42,232 @@ func Conflict(reason string) error { return fmt.Errorf("%w: %s", ErrConflict, re
 func Label(value string) bool      { return labelPattern.MatchString(value) }
 func Token(value string) bool      { return tokenPattern.MatchString(value) }
 
-type Vector struct {
-	CPU    int64 `json:"cpuMillis"`
-	Memory int64 `json:"memoryBytes"`
-	Slots  int64 `json:"slots"`
+// Resources is a configurable set of discrete, independently accounted
+// resource dimensions. A missing dimension reads as zero and can never be
+// covered by a surplus of another dimension.
+type Resources map[string]int64
+
+// Res builds a resource vector from alternating dimension names and int64
+// quantities, e.g. model.Res("cpuMillis", 100, "gpu", 2). It always allocates
+// the underlying map, so empty vectors marshal as {} rather than null.
+func Res(pairs ...any) Resources {
+	if len(pairs)%2 != 0 {
+		panic("model.Res requires name/value pairs")
+	}
+	out := Resources{}
+	for i := 0; i < len(pairs); i += 2 {
+		name, ok := pairs[i].(string)
+		if !ok {
+			panic("model.Res dimension names must be strings")
+		}
+		var value int64
+		switch v := pairs[i+1].(type) {
+		case int:
+			value = int64(v)
+		case int64:
+			value = v
+		default:
+			panic("model.Res quantities must be int64")
+		}
+		out[name] = value
+	}
+	return out
 }
 
-func (v Vector) Validate() error {
-	if v.CPU < 0 || v.CPU > MaxQuantity || v.Memory < 0 || v.Memory > MaxQuantity || v.Slots < 0 || v.Slots > MaxQuantity {
-		return Invalid("resource quantities must be nonnegative and within bounds")
+func (r Resources) Get(name string) int64 { return r[name] }
+
+func (r Resources) Clone() Resources {
+	if r == nil {
+		return Resources{}
+	}
+	return maps.Clone(r)
+}
+
+// Equal compares dimension by dimension; absent and zero entries are equal.
+func (r Resources) Equal(other Resources) bool {
+	for name, value := range r {
+		if value != 0 && other[name] != value {
+			return false
+		}
+	}
+	for name, value := range other {
+		if value != 0 && r[name] != value {
+			return false
+		}
+	}
+	return true
+}
+
+func (r Resources) IsZero() bool {
+	for _, value := range r {
+		if value != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Zeroed returns a vector carrying the same dimensions, each at quantity zero.
+// Consumed or cancelled reservations use it so terminal records keep the
+// explicit dimension shape instead of collapsing to an empty object.
+func (r Resources) Zeroed() Resources {
+	out := make(Resources, len(r))
+	for name := range r {
+		out[name] = 0
+	}
+	return out
+}
+
+func (r Resources) Validate() error {
+	for name, value := range r {
+		if !Token(name) || value < 0 || value > MaxQuantity {
+			return Invalid("resource quantities must use named nonnegative dimensions within bounds")
+		}
 	}
 	return nil
 }
 
-func (v Vector) Fits(needed Vector) bool {
-	return v.CPU >= needed.CPU && v.Memory >= needed.Memory && v.Slots >= needed.Slots
+// Within rejects dimensions that the deployment configuration does not account.
+func (r Resources) Within(dimensions []string) error {
+	known := make(map[string]bool, len(dimensions))
+	for _, name := range dimensions {
+		known[name] = true
+	}
+	for name, value := range r {
+		if value == 0 {
+			continue
+		}
+		if !known[name] {
+			return Invalid(fmt.Sprintf("unknown resource dimension %q", name))
+		}
+	}
+	return nil
 }
 
-func (v Vector) Add(other Vector) Vector {
-	return Vector{v.CPU + other.CPU, v.Memory + other.Memory, v.Slots + other.Slots}
+// Fits reports whether every needed dimension is covered on its own. A GPU
+// shortage cannot be offset by spare CPU.
+func (r Resources) Fits(needed Resources) bool {
+	for name, value := range needed {
+		if r[name] < value {
+			return false
+		}
+	}
+	return true
 }
 
-func (v Vector) Sub(other Vector) Vector {
-	return Vector{v.CPU - other.CPU, v.Memory - other.Memory, v.Slots - other.Slots}
+func (r Resources) Add(other Resources) Resources {
+	out := r.Clone()
+	for name, value := range other {
+		out[name] += value
+	}
+	return out
 }
 
-func (v Vector) Clamp() Vector {
-	return Vector{max(0, v.CPU), max(0, v.Memory), max(0, v.Slots)}
+func (r Resources) Sub(other Resources) Resources {
+	out := r.Clone()
+	for name, value := range other {
+		out[name] -= value
+	}
+	return out
 }
 
-func (v Vector) Min(other Vector) Vector {
-	return Vector{min(v.CPU, other.CPU), min(v.Memory, other.Memory), min(v.Slots, other.Slots)}
+func (r Resources) Clamp() Resources {
+	out := Resources{}
+	for name, value := range r {
+		out[name] = max(0, value)
+	}
+	return out
 }
 
-func CompareVector(a, b Vector) int {
-	if a.CPU != b.CPU {
-		if a.CPU < b.CPU {
+func (r Resources) Min(other Resources) Resources {
+	out := Resources{}
+	for name, value := range r {
+		limit, found := other[name]
+		if !found {
+			limit = 0
+		}
+		out[name] = min(value, limit)
+	}
+	for name, value := range other {
+		if _, found := r[name]; !found {
+			out[name] = min(0, value)
+		}
+	}
+	return out
+}
+
+// Keys returns the sorted union of every dimension present on either vector,
+// so ranking and diffs are stable regardless of insertion order.
+func (r Resources) keysWith(other Resources) []string {
+	seen := make(map[string]bool, len(r)+len(other))
+	for name := range r {
+		seen[name] = true
+	}
+	for name := range other {
+		seen[name] = true
+	}
+	out := slices.AppendSeq(make([]string, 0, len(seen)), maps.Keys(seen))
+	slices.Sort(out)
+	return out
+}
+
+// CompareResources orders vectors lexicographically over the sorted union of
+// their dimensions, treating absent entries as zero.
+func CompareResources(a, b Resources) int {
+	for _, name := range a.keysWith(b) {
+		if a[name] < b[name] {
 			return -1
 		}
-		return 1
-	}
-	if a.Memory != b.Memory {
-		if a.Memory < b.Memory {
-			return -1
+		if a[name] > b[name] {
+			return 1
 		}
-		return 1
-	}
-	if a.Slots < b.Slots {
-		return -1
-	}
-	if a.Slots > b.Slots {
-		return 1
 	}
 	return 0
+}
+
+// MarshalJSON guarantees an object (never null) and emits dimensions in a
+// deterministic order. The legacy dimensions keep their v1 key names.
+func (r Resources) MarshalJSON() ([]byte, error) {
+	keys := make([]string, 0, len(r))
+	for name := range r {
+		keys = append(keys, name)
+	}
+	slices.Sort(keys)
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, name := range keys {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		label, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(label)
+		buf.WriteByte(':')
+		value, err := json.Marshal(r[name])
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(value)
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
+
+// UnmarshalJSON always yields an allocated map so a decoded object behaves the
+// same as one built in memory (nil and empty stay interchangeable via Equal).
+func (r *Resources) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		*r = Resources{}
+		return nil
+	}
+	decoded := map[string]int64{}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = Resources(decoded)
+	return nil
 }
 
 type Selector map[string]string
@@ -106,16 +294,16 @@ func (s Selector) Validate() error {
 }
 
 type NodeRecord struct {
-	UID             string   `json:"uid"`
-	Name            string   `json:"name"`
-	Zone            string   `json:"zone"`
-	ResourceVersion uint64   `json:"resourceVersion"`
-	CordonVersion   uint64   `json:"cordonVersion,omitempty"`
-	Ready           bool     `json:"ready"`
-	Retired         bool     `json:"retired,omitempty"`
-	Labels          Selector `json:"labels,omitempty"`
-	Taints          []string `json:"taints,omitempty"`
-	Allocatable     Vector   `json:"allocatable"`
+	UID             string    `json:"uid"`
+	Name            string    `json:"name"`
+	Zone            string    `json:"zone"`
+	ResourceVersion uint64    `json:"resourceVersion"`
+	CordonVersion   uint64    `json:"cordonVersion,omitempty"`
+	Ready           bool      `json:"ready"`
+	Retired         bool      `json:"retired,omitempty"`
+	Labels          Selector  `json:"labels,omitempty"`
+	Taints          []string  `json:"taints,omitempty"`
+	Allocatable     Resources `json:"allocatable"`
 }
 
 func (n NodeRecord) Validate() error {
@@ -147,7 +335,17 @@ func (n NodeRecord) Eligible(p PodSpec) bool {
 func (n NodeRecord) Clone() NodeRecord {
 	n.Labels = maps.Clone(n.Labels)
 	n.Taints = slices.Clone(n.Taints)
+	n.Allocatable = n.Allocatable.Clone()
 	return n
+}
+
+// SameAs reports whether two node generations carry the same scheduling
+// content, comparing maps semantically so decoded and cloned records match.
+func (n NodeRecord) SameAs(other NodeRecord) bool {
+	return n.UID == other.UID && n.Name == other.Name && n.Zone == other.Zone &&
+		n.CordonVersion == other.CordonVersion && n.Ready == other.Ready && n.Retired == other.Retired &&
+		maps.Equal(n.Labels, other.Labels) && slices.Equal(n.Taints, other.Taints) &&
+		n.Allocatable.Equal(other.Allocatable)
 }
 
 type SpreadRule struct {
@@ -161,7 +359,7 @@ type PodSpec struct {
 	Name            string      `json:"name"`
 	ResourceVersion uint64      `json:"resourceVersion"`
 	Priority        int         `json:"priority"`
-	Requests        Vector      `json:"requests"`
+	Requests        Resources   `json:"requests"`
 	Labels          Selector    `json:"labels,omitempty"`
 	NodeSelector    Selector    `json:"nodeSelector,omitempty"`
 	Tolerates       []string    `json:"tolerates,omitempty"`
@@ -176,7 +374,9 @@ func (p PodSpec) Validate() error {
 	if err := p.Requests.Validate(); err != nil {
 		return err
 	}
-	if p.Requests.Slots != 1 {
+	// The legacy slot dimension, when the deployment still accounts for it,
+	// represents the single placement a pod occupies.
+	if slots, found := p.Requests[ResourceSlots]; found && slots != 1 {
 		return Invalid("a pod requests exactly one slot")
 	}
 	for _, s := range []Selector{p.Labels, p.NodeSelector} {
@@ -200,12 +400,26 @@ func (p PodSpec) Clone() PodSpec {
 	p.Labels = maps.Clone(p.Labels)
 	p.NodeSelector = maps.Clone(p.NodeSelector)
 	p.Tolerates = slices.Clone(p.Tolerates)
+	p.Requests = p.Requests.Clone()
 	if p.Spread != nil {
 		rule := *p.Spread
 		rule.Selector = maps.Clone(rule.Selector)
 		p.Spread = &rule
 	}
 	return p
+}
+
+// SameAs reports whether two pod generations carry the same scheduling
+// content, comparing maps and slices semantically.
+func (p PodSpec) SameAs(other PodSpec) bool {
+	spreadEqual := (p.Spread == nil) == (other.Spread == nil)
+	if spreadEqual && p.Spread != nil {
+		spreadEqual = p.Spread.MaxSkew == other.Spread.MaxSkew && maps.Equal(p.Spread.Selector, other.Spread.Selector)
+	}
+	return p.UID == other.UID && p.Namespace == other.Namespace && p.Name == other.Name &&
+		p.Priority == other.Priority && p.Requests.Equal(other.Requests) &&
+		maps.Equal(p.Labels, other.Labels) && maps.Equal(p.NodeSelector, other.NodeSelector) &&
+		slices.Equal(p.Tolerates, other.Tolerates) && spreadEqual
 }
 
 type PDB struct {
@@ -227,6 +441,12 @@ func (p PDB) Validate() error {
 
 func (p PDB) Matches(pod PodSpec) bool {
 	return p.Namespace == pod.Namespace && p.Selector.Matches(pod.Labels)
+}
+
+// SameAs reports whether two budget generations carry the same content.
+func (p PDB) SameAs(other PDB) bool {
+	return p.UID == other.UID && p.Namespace == other.Namespace && p.Name == other.Name &&
+		p.MinAvailable == other.MinAvailable && maps.Equal(p.Selector, other.Selector)
 }
 
 func validateTerms(values []string) error {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"reflect"
 
 	"podweave/model"
 	"podweave/queue"
@@ -12,13 +11,17 @@ import (
 )
 
 type Inventory struct {
-	Store *state.Store
+	Store      *state.Store
+	Dimensions []string
 }
 
 func (i Inventory) Snapshot() (model.World, error) { return i.Store.Snapshot() }
 
 func (i Inventory) ApplyNode(ctx context.Context, operation string, n model.NodeRecord) (state.Result, error) {
 	if err := n.Validate(); err != nil {
+		return state.Result{}, err
+	}
+	if err := n.Allocatable.Within(i.Dimensions); err != nil {
 		return state.Result{}, err
 	}
 	if n.Retired {
@@ -45,7 +48,7 @@ func (i Inventory) ApplyNode(ctx context.Context, operation string, n model.Node
 			return model.Conflict("allocatable is less than resident and reserved resources")
 		}
 		n.CordonVersion = prior.CordonVersion
-		if reflect.DeepEqual(n, prior) {
+		if n.SameAs(prior) {
 			return model.ErrNoChange
 		}
 		n.ResourceVersion = w.Version
@@ -89,6 +92,9 @@ func (i Inventory) ApplyPod(ctx context.Context, operation string, p model.PodSp
 	if err := p.Validate(); err != nil {
 		return state.Result{}, err
 	}
+	if err := p.Requests.Within(i.Dimensions); err != nil {
+		return state.Result{}, err
+	}
 	if p.Terminated {
 		return state.Result{}, model.Invalid("termination requires agent confirmation")
 	}
@@ -105,7 +111,7 @@ func (i Inventory) ApplyPod(ctx context.Context, operation string, p model.PodSp
 				return model.Conflict("pod name already current")
 			}
 		}
-		if reflect.DeepEqual(p, prior) {
+		if p.SameAs(prior) {
 			return model.ErrNoChange
 		}
 		p.ResourceVersion = w.Version
@@ -135,7 +141,7 @@ func (i Inventory) ApplyPDB(ctx context.Context, operation string, p model.PDB) 
 				return model.Conflict("budget name already current")
 			}
 		}
-		if reflect.DeepEqual(p, prior) {
+		if p.SameAs(prior) {
 			return model.ErrNoChange
 		}
 		p.ResourceVersion = w.Version

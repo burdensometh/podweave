@@ -122,12 +122,12 @@ func validateQueue(w model.World) error {
 }
 
 func validateBindings(w model.World) error {
-	usage := map[string]model.Vector{}
+	usage := map[string]model.Resources{}
 	for uid, b := range w.Bindings {
 		n, nodeOK := w.Nodes[b.NodeUID]
 		p, podOK := w.Pods[uid]
 		op, opOK := w.Operations[b.Operation]
-		if uid != b.PodUID || !podOK || !nodeOK || p.Terminated || p.Requests != b.Requests ||
+		if uid != b.PodUID || !podOK || !nodeOK || p.Terminated || !p.Requests.Equal(b.Requests) ||
 			!knownVersion(b.ResourceVersion, w) || !opOK || op.Event.Version != b.ResourceVersion ||
 			b.PodVersion == 0 || b.NodeVersion == 0 || b.PodVersion > p.ResourceVersion || b.NodeVersion > n.ResourceVersion ||
 			b.ReadyVersion > w.Version || b.ReadyVersion != 0 && b.ReadyVersion < b.ResourceVersion || b.Ready && b.ReadyVersion == 0 {
@@ -191,11 +191,11 @@ func validateNomination(uid string, n model.Nomination, w model.World) error {
 	}
 	switch n.State {
 	case model.NominationActive:
-		if n.Requests != p.Requests || p.Terminated || node.Retired || node.CordonVersion != 0 {
+		if !n.Requests.Equal(p.Requests) || p.Terminated || node.Retired || node.CordonVersion != 0 {
 			return model.Invalid("active nomination no longer owns pod or node")
 		}
 	case model.NominationBound, model.NominationCancelled:
-		if n.Held != (model.Vector{}) {
+		if !n.Held.IsZero() {
 			return model.Invalid("terminal nomination retains capacity")
 		}
 	default:
@@ -268,7 +268,7 @@ func validateDrain(uid string, d model.Drain, w model.World) error {
 	switch d.Phase {
 	case model.DrainEvicting, model.DrainBlocked, model.DrainWaiting:
 	case model.DrainCompleted:
-		if w.Used(uid, nil) != (model.Vector{}) {
+		if !w.Used(uid, nil).IsZero() {
 			return model.Invalid("completed drain still has live bindings")
 		}
 	default:

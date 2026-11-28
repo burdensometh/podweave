@@ -64,7 +64,7 @@ func inventoryDelta(w model.World, d Delta, e model.Event) error {
 				return model.Invalid("pod write terminated a resident")
 			}
 		case "TerminationObserved":
-			if !exists || !next.Terminated || old.Requests != next.Requests {
+			if !exists || !next.Terminated || !old.Requests.Equal(next.Requests) {
 				return model.Invalid("pod termination transition")
 			}
 			changed, added := d.Bindings[uid]
@@ -138,7 +138,9 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 			}
 			identity := *next
 			identity.Ready, identity.ReadyVersion = old.Ready, old.ReadyVersion
-			if identity != old {
+			if identity.PodUID != old.PodUID || identity.NodeUID != old.NodeUID || identity.PodVersion != old.PodVersion ||
+				identity.NodeVersion != old.NodeVersion || identity.ResourceVersion != old.ResourceVersion ||
+				identity.Operation != old.Operation || !identity.Requests.Equal(old.Requests) {
 				return model.Invalid("readiness update changed binding identity")
 			}
 		}

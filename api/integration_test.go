@@ -40,7 +40,7 @@ func checkOK(t *testing.T, err error) {
 
 func putNode(t *testing.T, a *App, id, name string, cpu int64) state.Result {
 	t.Helper()
-	n := model.NodeRecord{UID: id, Name: name, Zone: "a", Ready: true, Allocatable: model.Vector{CPU: cpu, Memory: 512, Slots: 2}}
+	n := model.NodeRecord{UID: id, Name: name, Zone: "a", Ready: true, Allocatable: model.Res(model.ResourceCPU, cpu, model.ResourceMemory, 512, model.ResourceSlots, 2)}
 	result, err := a.Inventory.ApplyNode(context.Background(), "create-"+id, n)
 	checkOK(t, err)
 	return result
@@ -48,7 +48,7 @@ func putNode(t *testing.T, a *App, id, name string, cpu int64) state.Result {
 
 func putPod(t *testing.T, a *App, id string, cpu int64, priority int) {
 	t.Helper()
-	p := model.PodSpec{UID: id, Name: id, Namespace: "demo", Priority: priority, Requests: model.Vector{CPU: cpu, Memory: 128, Slots: 1}}
+	p := model.PodSpec{UID: id, Name: id, Namespace: "demo", Priority: priority, Requests: model.Res(model.ResourceCPU, cpu, model.ResourceMemory, 128, model.ResourceSlots, 1)}
 	_, err := a.Inventory.ApplyPod(context.Background(), "create-"+id, p)
 	checkOK(t, err)
 }
@@ -132,7 +132,7 @@ func TestVictimReleaseProtectedBeforeNominationBinds(t *testing.T) {
 	mid := snapshot(t, a)
 	cap, err := binding.CapacityView(mid, "n")
 	checkOK(t, err)
-	if cap.Reserved.CPU != 200 || cap.Used.CPU != 200 || cap.Free.CPU != 0 {
+	if cap.Reserved.Get(model.ResourceCPU) != 200 || cap.Used.Get(model.ResourceCPU) != 200 || cap.Free.Get(model.ResourceCPU) != 0 {
 		t.Fatalf("capacity %+v", cap)
 	}
 	if _, bound := mid.Bindings["normal"]; bound {

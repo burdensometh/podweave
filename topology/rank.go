@@ -18,14 +18,14 @@ const (
 )
 
 type Candidate struct {
-	NodeUID     string       `json:"nodeUid"`
-	NodeVersion uint64       `json:"nodeVersion"`
-	Zone        string       `json:"zone"`
-	Eligible    bool         `json:"eligible"`
-	Feasible    bool         `json:"feasible"`
-	Skew        int          `json:"skew"`
-	Remaining   model.Vector `json:"remaining"`
-	Reason      string       `json:"reason"`
+	NodeUID     string          `json:"nodeUid"`
+	NodeVersion uint64          `json:"nodeVersion"`
+	Zone        string          `json:"zone"`
+	Eligible    bool            `json:"eligible"`
+	Feasible    bool            `json:"feasible"`
+	Skew        int             `json:"skew"`
+	Remaining   model.Resources `json:"remaining"`
+	Reason      string          `json:"reason"`
 }
 
 type Plan struct {
@@ -38,7 +38,7 @@ type Plan struct {
 	Selected   *Candidate  `json:"selected,omitempty"`
 }
 
-func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vector, owner string) Candidate {
+func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Resources, owner string) Candidate {
 	node := v.World.Nodes[uid]
 	c := Candidate{NodeUID: uid, NodeVersion: node.ResourceVersion, Zone: node.Zone}
 	switch {
@@ -57,7 +57,7 @@ func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vecto
 		return c
 	}
 	c.Eligible = true
-	free := node.Allocatable.Sub(used)
+	free := node.Allocatable.Clone().Sub(used)
 	if hold, found := v.Holds[uid]; found && hold.PodUID != owner {
 		free = free.Sub(hold.Held)
 	}
@@ -97,7 +97,7 @@ func compare(a, b Candidate) int {
 		if skew := cmp.Compare(a.Skew, b.Skew); skew != 0 {
 			return skew
 		}
-		if remaining := model.CompareVector(a.Remaining, b.Remaining); remaining != 0 {
+		if remaining := model.CompareResources(a.Remaining, b.Remaining); remaining != 0 {
 			return remaining
 		}
 	}

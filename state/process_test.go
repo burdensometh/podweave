@@ -96,12 +96,12 @@ func runChildUntilBind(t *testing.T, dir string) {
 	defer app.Close()
 	ctx := context.Background()
 	if _, err := app.Inventory.ApplyNode(ctx, "create-node", model.NodeRecord{
-		UID: "node", Name: "node", Zone: "a", Ready: true, Allocatable: model.Vector{CPU: 20, Slots: 1},
+		UID: "node", Name: "node", Zone: "a", Ready: true, Allocatable: model.Res(model.ResourceCPU, 20, model.ResourceSlots, 1),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.Inventory.ApplyPod(ctx, "create-pod", model.PodSpec{
-		UID: "pod", Name: "pod", Namespace: "ns", Requests: model.Vector{CPU: 1, Slots: 1},
+		UID: "pod", Name: "pod", Namespace: "ns", Requests: model.Res(model.ResourceCPU, 1, model.ResourceSlots, 1),
 	}); err != nil {
 		t.Fatal(err)
 	}

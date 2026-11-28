@@ -23,7 +23,7 @@ func (s *scenario) populate(ctx context.Context, factory agent.Factory) error {
 			pool = "target"
 		}
 		n := model.NodeRecord{UID: uid, Name: uid, Zone: "zone-" + uid[:1], Ready: true,
-			Labels: model.Selector{"pool": pool, "pin": uid}, Allocatable: model.Vector{CPU: 2000, Memory: 2 << 30, Slots: 2}}
+			Labels: model.Selector{"pool": pool, "pin": uid}, Allocatable: model.Res(model.ResourceCPU, 2000, model.ResourceMemory, 2<<30, model.ResourceSlots, 2)}
 		if _, err := client.Write(ctx, s.client, http.MethodPut, "/v1/nodes", "node-"+uid, n); err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (s *scenario) populate(ctx context.Context, factory agent.Factory) error {
 
 func pod(uid string, priority int, cpu int64, node, labels model.Selector) model.PodSpec {
 	return model.PodSpec{UID: uid, Name: uid, Namespace: "demo", Priority: priority,
-		Requests: model.Vector{CPU: cpu, Memory: 128 << 20, Slots: 1}, NodeSelector: node, Labels: labels}
+		Requests: model.Res(model.ResourceCPU, cpu, model.ResourceMemory, 128<<20, model.ResourceSlots, 1), NodeSelector: node, Labels: labels}
 }
 
 func (s *scenario) putPod(ctx context.Context, p model.PodSpec) error {
@@ -189,7 +189,7 @@ func (s *scenario) drain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if partial.Drains[node.UID].Phase != model.DrainWaiting || partial.Used(node.UID, nil).Slots != 1 {
+	if partial.Drains[node.UID].Phase != model.DrainWaiting || partial.Used(node.UID, nil).Get(model.ResourceSlots) != 1 {
 		return fmt.Errorf("partial drain prematurely released a pod")
 	}
 	s.note("drain-partial", partial.Drains[node.UID])
@@ -205,7 +205,7 @@ func (s *scenario) drain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if finished.Used(node.UID, nil) != (model.Vector{}) || finished.Nodes[node.UID].CordonVersion == 0 {
+	if !finished.Used(node.UID, nil).IsZero() || finished.Nodes[node.UID].CordonVersion == 0 {
 		return fmt.Errorf("drain completion without an empty cordoned node")
 	}
 	s.note("drain-completed", finished.Drains[node.UID])

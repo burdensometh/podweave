@@ -19,14 +19,14 @@ type Snapshot struct {
 	Pod       model.PodSpec
 	Domains   map[string]Domain
 	NodeZones map[string]string
-	Usage     map[string]model.Vector
+	Usage     map[string]model.Resources
 	Holds     map[string]model.Nomination
 }
 
 func Domains(w model.World, pod model.PodSpec) Snapshot {
 	view := Snapshot{
 		World: w, Pod: pod, Domains: map[string]Domain{}, NodeZones: map[string]string{},
-		Usage: map[string]model.Vector{}, Holds: map[string]model.Nomination{},
+		Usage: map[string]model.Resources{}, Holds: map[string]model.Nomination{},
 	}
 	for uid, node := range w.Nodes {
 		if !node.Eligible(pod) {
@@ -70,7 +70,7 @@ func SortedDomains(domains map[string]Domain) []Domain {
 
 type Hypothesis struct {
 	domains map[string]Domain
-	used    model.Vector
+	used    model.Resources
 	removed map[string]bool
 	view    Snapshot
 	nodeUID string

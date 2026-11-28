@@ -53,10 +53,10 @@ func (s *scenario) exportAudit(ctx context.Context, version uint64, receipts []m
 		if err != nil {
 			return err
 		}
-		if capacity.Allocatable != capacity.Used.Add(capacity.Reserved).Add(capacity.Free) {
+		if !capacity.Allocatable.Equal(capacity.Used.Add(capacity.Reserved).Add(capacity.Free)) {
 			return fmt.Errorf("resource conservation failed for %s", uid)
 		}
-		if capacity.Reserved != (model.Vector{}) {
+		if !capacity.Reserved.IsZero() {
 			return fmt.Errorf("node %s still holds a finished reservation", uid)
 		}
 		audit.Capacities = append(audit.Capacities, capacity)

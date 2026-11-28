@@ -25,13 +25,13 @@ func TestClaimExpiryNamespaceSlotAndABA(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.Close()
-	node := model.NodeRecord{UID: "n", Name: "n", Zone: "a", Ready: true, Allocatable: model.Vector{CPU: 100, Memory: 100, Slots: 5}}
+	node := model.NodeRecord{UID: "n", Name: "n", Zone: "a", Ready: true, Allocatable: model.Res(model.ResourceCPU, 100, model.ResourceMemory, 100, model.ResourceSlots, 5)}
 	if _, err := app.Inventory.ApplyNode(ctx, "node", node); err != nil {
 		t.Fatal(err)
 	}
 	for i, ns := range []string{"a", "a", "b"} {
 		uid := fmt.Sprintf("p%d", i)
-		p := model.PodSpec{UID: uid, Name: uid, Namespace: ns, Priority: 9 - i, Requests: model.Vector{CPU: 1, Slots: 1}}
+		p := model.PodSpec{UID: uid, Name: uid, Namespace: ns, Priority: 9 - i, Requests: model.Res(model.ResourceCPU, 1, model.ResourceSlots, 1)}
 		if _, err := app.Inventory.ApplyPod(ctx, "new-"+uid, p); err != nil {
 			t.Fatal(err)
 		}
@@ -71,10 +71,10 @@ func BenchmarkWakeParked(b *testing.B) {
 	for i := range 10000 {
 		uid := fmt.Sprintf("p-%05d", i)
 		ns := fmt.Sprintf("namespace-%02d", i%100)
-		world.Pods[uid] = model.PodSpec{UID: uid, Namespace: ns, NodeSelector: model.Selector{"pool": ns}, Requests: model.Vector{CPU: 100, Memory: 128, Slots: 1}}
+		world.Pods[uid] = model.PodSpec{UID: uid, Namespace: ns, NodeSelector: model.Selector{"pool": ns}, Requests: model.Res(model.ResourceCPU, 100, model.ResourceMemory, 128, model.ResourceSlots, 1)}
 		world.Queue[uid] = model.QueueEntry{PodUID: uid, State: model.Parked, NotBefore: now}
 	}
-	node := model.NodeRecord{UID: "node-1", Zone: "zone-a", Ready: true, Labels: model.Selector{"pool": "namespace-00"}, Allocatable: model.Vector{CPU: 400, Memory: 512, Slots: 10}}
+	node := model.NodeRecord{UID: "node-1", Zone: "zone-a", Ready: true, Labels: model.Selector{"pool": "namespace-00"}, Allocatable: model.Res(model.ResourceCPU, 400, model.ResourceMemory, 512, model.ResourceSlots, 10)}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

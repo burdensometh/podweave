@@ -50,10 +50,16 @@ func (w World) Clone() World {
 	}
 	next.Queue = maps.Clone(w.Queue)
 	next.Bindings = maps.Clone(w.Bindings)
+	for key, b := range next.Bindings {
+		b.Requests = b.Requests.Clone()
+		next.Bindings[key] = b
+	}
 	next.Nominations = maps.Clone(w.Nominations)
 	for key, n := range next.Nominations {
 		n.Victims = slices.Clone(n.Victims)
 		n.Receipts = slices.Clone(n.Receipts)
+		n.Requests = n.Requests.Clone()
+		n.Held = n.Held.Clone()
 		next.Nominations[key] = n
 	}
 	next.Evictions = maps.Clone(w.Evictions)
@@ -89,8 +95,8 @@ func (w World) PendingEviction(pod string) (EvictionReceipt, bool) {
 	return EvictionReceipt{}, false
 }
 
-func (w World) Used(node string, removed map[string]bool) Vector {
-	var usage Vector
+func (w World) Used(node string, removed map[string]bool) Resources {
+	usage := Resources{}
 	for uid, b := range w.Bindings {
 		if b.NodeUID == node && !removed[uid] {
 			usage = usage.Add(b.Requests)
@@ -99,9 +105,9 @@ func (w World) Used(node string, removed map[string]bool) Vector {
 	return usage
 }
 
-func (w World) Free(node string, removed map[string]bool, owner string) Vector {
+func (w World) Free(node string, removed map[string]bool, owner string) Resources {
 	n := w.Nodes[node]
-	free := n.Allocatable.Sub(w.Used(node, removed))
+	free := n.Allocatable.Clone().Sub(w.Used(node, removed))
 	if hold, exists := w.ActiveNomination(node); exists && hold.PodUID != owner {
 		free = free.Sub(hold.Held)
 	}

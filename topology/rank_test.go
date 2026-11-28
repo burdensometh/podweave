@@ -10,15 +10,15 @@ import (
 func TestDomainsIncludeExhaustedNodesButExcludeOldGeneration(t *testing.T) {
 	w := model.Empty()
 	w.Nodes["a-old"] = model.NodeRecord{UID: "a-old", Zone: "c", Retired: true, Ready: false}
-	w.Nodes["a"] = model.NodeRecord{UID: "a", Zone: "a", Ready: true, Allocatable: model.Vector{CPU: 4, Slots: 5}}
-	w.Nodes["b"] = model.NodeRecord{UID: "b", Zone: "b", Ready: true, Allocatable: model.Vector{CPU: 2, Slots: 1}}
+	w.Nodes["a"] = model.NodeRecord{UID: "a", Zone: "a", Ready: true, Allocatable: model.Res(model.ResourceCPU, 4, model.ResourceSlots, 5)}
+	w.Nodes["b"] = model.NodeRecord{UID: "b", Zone: "b", Ready: true, Allocatable: model.Res(model.ResourceCPU, 2, model.ResourceSlots, 1)}
 	w.Nodes["x"] = model.NodeRecord{UID: "x", Zone: "x", Ready: true, Taints: []string{"isolated"}}
 	for i, n := range []string{"a", "a", "a-old", "b"} {
 		uid := fmt.Sprintf("bound%d", i)
 		w.Pods[uid] = model.PodSpec{UID: uid, Namespace: "ns", Labels: model.Selector{"app": "app"}}
-		w.Bindings[uid] = model.Binding{PodUID: uid, NodeUID: n, Requests: model.Vector{CPU: 1, Slots: 1}}
+		w.Bindings[uid] = model.Binding{PodUID: uid, NodeUID: n, Requests: model.Res(model.ResourceCPU, 1, model.ResourceSlots, 1)}
 	}
-	p := model.PodSpec{UID: "incoming", Namespace: "ns", Requests: model.Vector{CPU: 1, Slots: 1}, Labels: model.Selector{"app": "app"},
+	p := model.PodSpec{UID: "incoming", Namespace: "ns", Requests: model.Res(model.ResourceCPU, 1, model.ResourceSlots, 1), Labels: model.Selector{"app": "app"},
 		Spread: &model.SpreadRule{Selector: model.Selector{"app": "app"}, MaxSkew: 1}}
 	plan := Rank(w, p)
 	if len(plan.Domains) != 2 || plan.Domains[0].Resident != 2 || plan.Domains[1].Resident != 1 || plan.Selected != nil {
@@ -37,14 +37,14 @@ func BenchmarkTopologyDomains(b *testing.B) {
 	w := model.Empty()
 	for i := range 5000 {
 		id := fmt.Sprintf("node-%04d", i)
-		w.Nodes[id] = model.NodeRecord{UID: id, Name: id, Zone: fmt.Sprintf("zone-%d", i%5), Ready: true, Allocatable: model.Vector{CPU: 8000, Memory: 1 << 30, Slots: 30}}
+		w.Nodes[id] = model.NodeRecord{UID: id, Name: id, Zone: fmt.Sprintf("zone-%d", i%5), Ready: true, Allocatable: model.Res(model.ResourceCPU, 8000, model.ResourceMemory, 1<<30, model.ResourceSlots, 30)}
 		for row := range 10 {
 			uid := fmt.Sprintf("pod-%04d-%02d", i, row)
 			w.Pods[uid] = model.PodSpec{UID: uid, Namespace: "bench", Labels: model.Selector{"app": "workers"}}
-			w.Bindings[uid] = model.Binding{PodUID: uid, NodeUID: id, Requests: model.Vector{CPU: 100, Memory: 64, Slots: 1}}
+			w.Bindings[uid] = model.Binding{PodUID: uid, NodeUID: id, Requests: model.Res(model.ResourceCPU, 100, model.ResourceMemory, 64, model.ResourceSlots, 1)}
 		}
 	}
-	p := model.PodSpec{UID: "incoming", Namespace: "bench", Requests: model.Vector{CPU: 50, Memory: 64, Slots: 1},
+	p := model.PodSpec{UID: "incoming", Namespace: "bench", Requests: model.Res(model.ResourceCPU, 50, model.ResourceMemory, 64, model.ResourceSlots, 1),
 		Labels: model.Selector{"app": "workers"}, Spread: &model.SpreadRule{Selector: model.Selector{"app": "workers"}, MaxSkew: 2}}
 	b.ReportAllocs()
 	b.ResetTimer()

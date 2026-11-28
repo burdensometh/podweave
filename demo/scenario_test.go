@@ -25,7 +25,7 @@ func TestDemoProducesPortableV1StateAtFourCuts(t *testing.T) {
 			return w.Nominations["high"].State == model.NominationActive && len(w.Bindings) == 6
 		},
 		"partial-drain": func(w model.World) bool {
-			return w.Drains["b-1"].Phase == model.DrainWaiting && w.Used("b-1", nil).Slots == 1
+			return w.Drains["b-1"].Phase == model.DrainWaiting && w.Used("b-1", nil).Get(model.ResourceSlots) == 1
 		},
 		"final": func(w model.World) bool {
 			return w.Drains["b-1"].Phase == model.DrainCompleted && len(w.Evictions) == 4

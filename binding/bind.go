@@ -82,7 +82,7 @@ func (b Binder) CommitNominated(ctx context.Context, op, pod, nid string, expect
 		if row.State != model.Nominated || row.Attempt != n.Attempt {
 			return model.Conflict("nomination attempt changed")
 		}
-		n.State, n.Held, n.ResourceVersion = model.NominationBound, model.Vector{}, w.Version
+		n.State, n.Held, n.ResourceVersion = model.NominationBound, n.Held.Zeroed(), w.Version
 		w.Nominations[pod] = n
 		return bind(w, e, row, w.Pods[pod], w.Nodes[n.NodeUID], "Reserved")
 	})
@@ -106,11 +106,11 @@ func bind(w *model.World, e *model.Event, row model.QueueEntry, p model.PodSpec,
 }
 
 type Capacity struct {
-	NodeUID     string       `json:"nodeUid"`
-	Allocatable model.Vector `json:"allocatable"`
-	Used        model.Vector `json:"used"`
-	Reserved    model.Vector `json:"reserved"`
-	Free        model.Vector `json:"free"`
+	NodeUID     string          `json:"nodeUid"`
+	Allocatable model.Resources `json:"allocatable"`
+	Used        model.Resources `json:"used"`
+	Reserved    model.Resources `json:"reserved"`
+	Free        model.Resources `json:"free"`
 }
 
 func CapacityView(w model.World, node string) (Capacity, error) {
@@ -118,9 +118,9 @@ func CapacityView(w model.World, node string) (Capacity, error) {
 	if !exists {
 		return Capacity{}, model.ErrNotFound
 	}
-	result := Capacity{NodeUID: node, Allocatable: n.Allocatable, Used: w.Used(node, nil)}
+	result := Capacity{NodeUID: node, Allocatable: n.Allocatable.Clone(), Used: w.Used(node, nil)}
 	if plan, active := w.ActiveNomination(node); active {
-		result.Reserved = plan.Held
+		result.Reserved = plan.Held.Clone()
 	}
 	result.Free = result.Allocatable.Sub(result.Used.Add(result.Reserved))
 	return result, nil

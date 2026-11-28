@@ -58,15 +58,15 @@ func (q *QueueEntry) LeaveClaim(state, reason string) {
 }
 
 type Binding struct {
-	PodUID          string `json:"podUid"`
-	NodeUID         string `json:"nodeUid"`
-	PodVersion      uint64 `json:"podVersion"`
-	NodeVersion     uint64 `json:"nodeVersion"`
-	ResourceVersion uint64 `json:"resourceVersion"`
-	Operation       string `json:"operation"`
-	Requests        Vector `json:"requests"`
-	Ready           bool   `json:"ready"`
-	ReadyVersion    uint64 `json:"readyVersion,omitempty"`
+	PodUID          string    `json:"podUid"`
+	NodeUID         string    `json:"nodeUid"`
+	PodVersion      uint64    `json:"podVersion"`
+	NodeVersion     uint64    `json:"nodeVersion"`
+	ResourceVersion uint64    `json:"resourceVersion"`
+	Operation       string    `json:"operation"`
+	Requests        Resources `json:"requests"`
+	Ready           bool      `json:"ready"`
+	ReadyVersion    uint64    `json:"readyVersion,omitempty"`
 }
 
 type BudgetCheck struct {
@@ -83,19 +83,19 @@ func (b BudgetCheck) Allows() bool {
 }
 
 type Nomination struct {
-	ID              string   `json:"id"`
-	PodUID          string   `json:"podUid"`
-	PodVersion      uint64   `json:"podVersion"`
-	NodeUID         string   `json:"nodeUid"`
-	NodeVersion     uint64   `json:"nodeVersion"`
-	Attempt         uint64   `json:"attempt"`
-	ResourceVersion uint64   `json:"resourceVersion"`
-	Requests        Vector   `json:"requests"`
-	Held            Vector   `json:"held"`
-	Victims         []string `json:"victims"`
-	Receipts        []string `json:"receipts"`
-	State           string   `json:"state"`
-	Reason          string   `json:"reason,omitempty"`
+	ID              string    `json:"id"`
+	PodUID          string    `json:"podUid"`
+	PodVersion      uint64    `json:"podVersion"`
+	NodeUID         string    `json:"nodeUid"`
+	NodeVersion     uint64    `json:"nodeVersion"`
+	Attempt         uint64    `json:"attempt"`
+	ResourceVersion uint64    `json:"resourceVersion"`
+	Requests        Resources `json:"requests"`
+	Held            Resources `json:"held"`
+	Victims         []string  `json:"victims"`
+	Receipts        []string  `json:"receipts"`
+	State           string    `json:"state"`
+	Reason          string    `json:"reason,omitempty"`
 }
 
 type EvictionReceipt struct {

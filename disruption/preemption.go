@@ -215,7 +215,7 @@ func CancelIn(w *model.World, n model.Nomination, reason string, now time.Time, 
 			w.Evictions[id] = r
 		}
 	}
-	n.State, n.Reason, n.Held, n.ResourceVersion = model.NominationCancelled, reason, model.Vector{}, w.Version
+	n.State, n.Reason, n.Held, n.ResourceVersion = model.NominationCancelled, reason, n.Held.Zeroed(), w.Version
 	w.Nominations[n.PodUID] = n
 	row := w.Queue[n.PodUID]
 	queue.ParkEntry(&row, reason, now, policy)

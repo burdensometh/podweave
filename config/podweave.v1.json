@@ -8,6 +8,12 @@
   "namespaceSlots": {
     "batch": 1
   },
+  "resources": [
+    "cpuMillis",
+    "memoryBytes",
+    "slots",
+    "gpu"
+  ],
   "claimLeaseMs": 15000,
   "queueBackoffMs": 1000,
   "queueMaxBackoffMs": 10000

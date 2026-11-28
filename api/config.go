@@ -20,6 +20,7 @@ type Config struct {
 	SchedulerIntervalMS int            `json:"schedulerIntervalMs"`
 	DefaultSlots        int            `json:"defaultSlots"`
 	NamespaceSlots      map[string]int `json:"namespaceSlots,omitempty"`
+	Resources           []string       `json:"resources,omitempty"`
 	ClaimLeaseMS        int            `json:"claimLeaseMs"`
 	QueueBackoffMS      int            `json:"queueBackoffMs"`
 	QueueMaxBackoffMS   int            `json:"queueMaxBackoffMs"`
@@ -28,9 +29,19 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		APIVersion: model.Version, Listen: "127.0.0.1:8090", StateDirectory: "var/podweave",
-		EventRetention: 256, SchedulerIntervalMS: 150, DefaultSlots: 2, ClaimLeaseMS: 15000,
+		EventRetention: 256, SchedulerIntervalMS: 150, DefaultSlots: 2,
+		Resources: model.LegacyResources(), ClaimLeaseMS: 15000,
 		QueueBackoffMS: 1000, QueueMaxBackoffMS: 10000,
 	}
+}
+
+// ResourceDimensions returns the configured discrete resource set, falling
+// back to the three v1 legacy dimensions for configurations that omit it.
+func (c Config) ResourceDimensions() []string {
+	if len(c.Resources) == 0 {
+		return model.LegacyResources()
+	}
+	return append([]string(nil), c.Resources...)
 }
 
 func Load(path string) (Config, error) {
@@ -77,6 +88,16 @@ func (c Config) Validate() error {
 		c.ClaimLeaseMS < 1 || c.ClaimLeaseMS > 3600000 ||
 		c.QueueBackoffMS < 1 || c.QueueMaxBackoffMS < 1 || c.QueueMaxBackoffMS > 3600000 {
 		return model.Invalid("configuration queue and timing bounds")
+	}
+	if len(c.Resources) > 32 {
+		return model.Invalid("configuration defines too many resource dimensions")
+	}
+	seen := map[string]bool{}
+	for _, name := range c.Resources {
+		if !model.Token(name) || seen[name] {
+			return model.Invalid("configuration resource dimensions must be unique named tokens")
+		}
+		seen[name] = true
 	}
 	if err := c.QueuePolicy().Validate(); err != nil {
 		return fmt.Errorf("configuration: %w", err)

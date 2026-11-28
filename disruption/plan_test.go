@@ -43,14 +43,14 @@ func BenchmarkVictimPrefix(b *testing.B) {
 			cpu += 1000
 		}
 		w.Nodes[uid] = model.NodeRecord{UID: uid, Ready: true, Zone: fmt.Sprintf("zone-%d", i%5),
-			Allocatable: model.Vector{CPU: cpu, Memory: 64 << 20, Slots: 8}}
+			Allocatable: model.Res(model.ResourceCPU, cpu, model.ResourceMemory, 64<<20, model.ResourceSlots, 8)}
 		for j := range 8 {
 			id := fmt.Sprintf("victim-%03d-%d", i, j)
 			w.Pods[id] = model.PodSpec{UID: id, Namespace: "bench", Priority: j}
-			w.Bindings[id] = model.Binding{PodUID: id, NodeUID: uid, Requests: model.Vector{CPU: 1000, Memory: 1 << 20, Slots: 1}, Ready: true}
+			w.Bindings[id] = model.Binding{PodUID: id, NodeUID: uid, Requests: model.Res(model.ResourceCPU, 1000, model.ResourceMemory, 1<<20, model.ResourceSlots, 1), Ready: true}
 		}
 	}
-	p := model.PodSpec{UID: "high", Namespace: "bench", Priority: 100, Requests: model.Vector{CPU: 9000, Memory: 1, Slots: 1}}
+	p := model.PodSpec{UID: "high", Namespace: "bench", Priority: 100, Requests: model.Res(model.ResourceCPU, 9000, model.ResourceMemory, 1, model.ResourceSlots, 1)}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

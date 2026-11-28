@@ -44,8 +44,9 @@ func Open(cfg Config, opts Options) (*App, error) {
 		clk = controller.SystemClock{}
 	}
 	policy := cfg.QueuePolicy()
+	dimensions := cfg.ResourceDimensions()
 	app := &App{
-		Inventory: inventory.Inventory{Store: store}, Binder: binding.Binder{Store: store},
+		Inventory: inventory.Inventory{Store: store, Dimensions: dimensions}, Binder: binding.Binder{Store: store},
 		Planner: disruption.Planner{Store: store, Policy: policy}, Queue: queue.Queue{Store: store, Policy: policy},
 		Store: store, Config: cfg,
 	}
