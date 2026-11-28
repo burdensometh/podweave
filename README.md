@@ -39,6 +39,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 - `topology.Rank` 从同一库存水位筛选 Ready、可调度和标签/taint 合规的节点。可放域即使暂时资源不足也参与域计数。按 zone 计算同命名空间匹配 selector 的现存绑定，用拟放域放入后的数量减去放入前最低域计数。选择低倾斜、剩余资源向量较小及 UID 排序靠前的节点。筛选结果可从规划 API 复算。
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
+- PDB 支持绝对 `minAvailable` 或 `minAvailablePercent` 搭配 `expectedReplicas`，两者互斥。百分比按期望副本数向上取整（50% 共 3 个副本保护 2 个），`GET /v1/pdbs` 与驱逐收据展示实际取整值、百分比输入及预算版本。收据保存审批当时的下限与输入，副本数变化只影响随后的准入；已派发但尚未终止的驱逐在重启后仍占预算，终止时只返还一次。
 - `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。
 

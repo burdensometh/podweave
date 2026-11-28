@@ -29,6 +29,9 @@ type BudgetOutcome struct {
 	Requested       int    `json:"requested"`
 	Projected       int    `json:"projected"`
 	Floor           int    `json:"floor"`
+
+	MinAvailablePercent int `json:"minAvailablePercent,omitempty"`
+	ExpectedReplicas    int `json:"expectedReplicas,omitempty"`
 }
 
 func ExplainEviction(w model.World, id string) (ReceiptOutcome, error) {
@@ -89,6 +92,7 @@ func ExplainEviction(w model.World, id string) (ReceiptOutcome, error) {
 		ev.Budgets = append(ev.Budgets, BudgetOutcome{
 			UID: row.UID, ResourceVersion: row.Version, ReadyBefore: row.Ready, HeldBefore: row.Held, Requested: row.New,
 			Projected: row.Ready - row.Held - row.New, Floor: row.MinAvailable,
+			MinAvailablePercent: row.MinAvailablePercent, ExpectedReplicas: row.ExpectedReplicas,
 		})
 	}
 	slices.SortFunc(ev.Budgets, func(a, b BudgetOutcome) int { return cmp.Compare(a.UID, b.UID) })

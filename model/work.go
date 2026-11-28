@@ -76,10 +76,36 @@ type BudgetCheck struct {
 	Ready        int    `json:"ready"`
 	Held         int    `json:"held"`
 	New          int    `json:"new"`
+
+	// MinAvailablePercent and ExpectedReplicas record the percentage form's
+	// inputs at decision time. MinAvailable already holds the rounded-up
+	// floor, so a later change to expectedReplicas cannot rewrite this row.
+	MinAvailablePercent int `json:"minAvailablePercent,omitempty"`
+	ExpectedReplicas    int `json:"expectedReplicas,omitempty"`
 }
 
 func (b BudgetCheck) Allows() bool {
 	return b.New == 0 || b.Ready-b.Held-b.New >= b.MinAvailable
+}
+
+// Validate confirms the recorded evidence is self-consistent. A percentage row
+// keeps the inputs as they stood at decision time and MinAvailable as the
+// rounded-up floor, so replay never needs the current budget object.
+func (b BudgetCheck) Validate() error {
+	if !Token(b.UID) || b.Version == 0 || b.Ready < 0 || b.Held < 0 || b.New < 0 || b.MinAvailable < 0 || !b.Allows() {
+		return Invalid("budget evidence")
+	}
+	if b.MinAvailablePercent < 0 || b.MinAvailablePercent > 100 || b.ExpectedReplicas < 0 || b.ExpectedReplicas > 100000 {
+		return Invalid("budget percentage bounds")
+	}
+	if b.MinAvailablePercent > 0 {
+		if b.ExpectedReplicas < 1 || b.MinAvailable != (b.ExpectedReplicas*b.MinAvailablePercent+99)/100 {
+			return Invalid("budget percentage does not match its rounded floor")
+		}
+	} else if b.ExpectedReplicas != 0 {
+		return Invalid("budget percentage inputs require a percent")
+	}
+	return nil
 }
 
 type Nomination struct {

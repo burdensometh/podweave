@@ -234,8 +234,7 @@ func validateEviction(id string, e model.EvictionReceipt, w model.World) error {
 	}
 	used := map[string]bool{}
 	for _, budget := range e.Budgets {
-		if used[budget.UID] || !model.Token(budget.UID) || budget.Version == 0 || budget.Version >= e.AcceptedVersion ||
-			budget.Ready < 0 || budget.Held < 0 || budget.New < 0 || budget.MinAvailable < 0 || !budget.Allows() {
+		if used[budget.UID] || budget.Version >= e.AcceptedVersion || budget.Validate() != nil {
 			return model.Invalid("eviction budget evidence")
 		}
 		used[budget.UID] = true

@@ -215,12 +215,36 @@ type PDB struct {
 	ResourceVersion uint64   `json:"resourceVersion"`
 	Selector        Selector `json:"selector"`
 	MinAvailable    int      `json:"minAvailable"`
+
+	// MinAvailablePercent (together with ExpectedReplicas) selects the
+	// percentage form. The effective floor is ceil(percent * replicas / 100),
+	// so the two forms are mutually exclusive.
+	MinAvailablePercent int `json:"minAvailablePercent,omitempty"`
+	ExpectedReplicas    int `json:"expectedReplicas,omitempty"`
+}
+
+// Floor resolves the minimum number of ready replicas this budget protects.
+// Percentage budgets round up, matching the "50% of 3 means 2" rule.
+func (p PDB) Floor() int {
+	if p.MinAvailablePercent > 0 {
+		return (p.ExpectedReplicas*p.MinAvailablePercent + 99) / 100
+	}
+	return p.MinAvailable
 }
 
 func (p PDB) Validate() error {
 	if !Token(p.UID) || !Label(p.Namespace) || !Label(p.Name) || len(p.Selector) == 0 ||
-		p.MinAvailable < 0 || p.MinAvailable > 100000 {
+		p.MinAvailable < 0 || p.MinAvailable > 100000 ||
+		p.MinAvailablePercent < 0 || p.MinAvailablePercent > 100 ||
+		p.ExpectedReplicas < 0 || p.ExpectedReplicas > 100000 {
 		return Invalid("budget identity, selector or minAvailable")
+	}
+	if p.MinAvailablePercent > 0 {
+		if p.MinAvailable != 0 || p.ExpectedReplicas < 1 {
+			return Invalid("percentage budget cannot also set minAvailable or omit expectedReplicas")
+		}
+	} else if p.ExpectedReplicas != 0 {
+		return Invalid("expectedReplicas requires minAvailablePercent")
 	}
 	return p.Selector.Validate()
 }

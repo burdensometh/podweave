@@ -22,7 +22,10 @@ func Count(w model.World) Population {
 	p := Population{counts: make(map[string]model.BudgetCheck, len(w.PDBs)), byPod: map[string][]string{}}
 	for _, budget := range w.PDBs {
 		p.budgets = append(p.budgets, budget)
-		p.counts[budget.UID] = model.BudgetCheck{UID: budget.UID, Version: budget.ResourceVersion, MinAvailable: budget.MinAvailable}
+		p.counts[budget.UID] = model.BudgetCheck{
+			UID: budget.UID, Version: budget.ResourceVersion, MinAvailable: budget.Floor(),
+			MinAvailablePercent: budget.MinAvailablePercent, ExpectedReplicas: budget.ExpectedReplicas,
+		}
 	}
 	slices.SortFunc(p.budgets, func(a, b model.PDB) int { return cmp.Compare(a.UID, b.UID) })
 	held := make(map[string]bool)
