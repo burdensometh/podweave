@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -179,5 +182,102 @@ func TestRetiredNodeGenerationDoesNotOwnReplacement(t *testing.T) {
 	w := snapshot(t, a)
 	if !w.Pods["p"].Terminated || !w.Nodes["new"].Ready || !w.Nodes["old"].Retired {
 		t.Fatal("retired UID changed new node")
+	}
+}
+
+func putNodeFull(t *testing.T, a *App, op string, n model.NodeRecord) state.Result {
+	t.Helper()
+	result, err := a.Inventory.ApplyNode(context.Background(), op, n)
+	checkOK(t, err)
+	return result
+}
+
+func putPodFull(t *testing.T, a *App, p model.PodSpec) {
+	t.Helper()
+	_, err := a.Inventory.ApplyPod(context.Background(), "create-"+p.UID, p)
+	checkOK(t, err)
+}
+
+func drainFixture(t *testing.T, a *App, dstSlots int64) {
+	t.Helper()
+	// The drain node is roomy so both pods bind there first; the destination
+	// starts full so none of the initial placements land on it.
+	putNodeFull(t, a, "create-drain", model.NodeRecord{UID: "drain", Name: "drain", Zone: "z1", Ready: true,
+		Allocatable: model.Vector{CPU: 1000, Memory: 512, Slots: 8}})
+	putNodeFull(t, a, "create-dst", model.NodeRecord{UID: "dst", Name: "dst", Zone: "z2", Ready: true,
+		Allocatable: model.Vector{CPU: 200, Memory: 512, Slots: 2}})
+	putPodFull(t, a, model.PodSpec{UID: "filler1", Name: "filler1", Namespace: "demo",
+		Requests: model.Vector{CPU: 100, Memory: 64, Slots: 1}})
+	putPodFull(t, a, model.PodSpec{UID: "filler2", Name: "filler2", Namespace: "demo",
+		Requests: model.Vector{CPU: 100, Memory: 64, Slots: 1}})
+	for _, uid := range []string{"d1", "d2"} {
+		putPodFull(t, a, model.PodSpec{UID: uid, Name: uid, Namespace: "demo",
+			Requests: model.Vector{CPU: 100, Memory: 64, Slots: 1}})
+	}
+	steps(t, a, 8)
+	// Resize the destination after the fillers occupy it, leaving exactly
+	// dstSlots free slots (and matching CPU) for the draining batch.
+	w := snapshot(t, a)
+	if len(w.Bindings) != 4 || w.Bindings["d1"].NodeUID != "drain" || w.Bindings["d2"].NodeUID != "drain" {
+		t.Fatalf("fixture did not pin both draining pods to drain: %+v", w.Bindings)
+	}
+	dst := w.Nodes["dst"]
+	dst.Allocatable = model.Vector{CPU: 200 + dstSlots*100, Memory: 512, Slots: 2 + dstSlots}
+	putNodeFull(t, a, "resize-dst", dst)
+	drain := snapshot(t, a).Nodes["drain"]
+	_, err := a.Planner.StartDrain(context.Background(), "cordon", disruption.DrainRequest{
+		NodeUID: "drain", NodeVersion: drain.ResourceVersion,
+	}, a.Scheduler.Clock.Now())
+	checkOK(t, err)
+}
+
+func TestRelocationPrecheckIsReadOnlyAndJoint(t *testing.T) {
+	a := openTest(t, controller.Hooks{})
+	drainFixture(t, a, 2)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/drains/drain/relocation", nil)
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("precheck status = %d body %s", rec.Code, rec.Body.String())
+	}
+	var plan disruption.RelocationPlan
+	checkOK(t, json.Unmarshal(rec.Body.Bytes(), &plan))
+	if !plan.Feasible || plan.BatchSize != 2 || plan.DrainNode != "drain" {
+		t.Fatalf("unexpected precheck: %+v", plan)
+	}
+	if len(snapshot(t, a).Evictions) != 0 {
+		t.Fatal("read-only precheck must not create evictions")
+	}
+}
+
+func TestDrainBatchWaitsWithoutNewEvictionWhenLandingDisappears(t *testing.T) {
+	a := openTest(t, controller.Hooks{})
+	ctx := context.Background()
+	// The only destination has a single free slot for two draining residents.
+	drainFixture(t, a, 1)
+
+	// The joint batch cannot fit two pods on one slot: the whole batch waits
+	// and no eviction is admitted.
+	_, err := a.Planner.AdvanceDrain(ctx, "advance-1", "drain", snapshot(t, a).Version)
+	checkOK(t, err)
+	w := snapshot(t, a)
+	if len(w.Evictions) != 0 {
+		t.Fatalf("batch admitted an eviction without a landing for everyone: %+v", w.Evictions)
+	}
+	if w.Drains["drain"].Phase != model.DrainWaiting {
+		t.Fatalf("drain should wait for capacity, phase = %s", w.Drains["drain"].Phase)
+	}
+
+	// Add the missing capacity: the latest-world plan now fits and the head
+	// eviction is admitted on the next advancement.
+	dst := w.Nodes["dst"]
+	dst.Allocatable.Slots++
+	dst.Allocatable.CPU += 100
+	putNodeFull(t, a, "grow-dst", dst)
+	_, err = a.Planner.AdvanceDrain(ctx, "advance-2", "drain", snapshot(t, a).Version)
+	checkOK(t, err)
+	if len(snapshot(t, a).Evictions) != 1 {
+		t.Fatal("admission did not use the freshly valid plan")
 	}
 }

@@ -39,7 +39,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 - `topology.Rank` 从同一库存水位筛选 Ready、可调度和标签/taint 合规的节点。可放域即使暂时资源不足也参与域计数。按 zone 计算同命名空间匹配 selector 的现存绑定，用拟放域放入后的数量减去放入前最低域计数。选择低倾斜、剩余资源向量较小及 UID 排序靠前的节点。筛选结果可从规划 API 复算。
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
-- `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
+- `disruption.AdvanceDrain` 在 cordon 后按最多 8 个驻留组成一批推进。批内所有硬条件（节点生命周期、selector/taint、真实容量、硬散布）和重叠 PDB 预算在同一份水位上联合校验：每个替代落点逐维累计认领，同一 slot 不能被两份替代需求重复认领，散布按从源 zone 移出、落入目标 zone 的联合投影计算。只读 `PlanRelocation` 通过 `GET /v1/drains/{node}/relocation` 公开，给出每个驻留的落点或阻塞解释，不写任何账本。实际准入在写锁内用最新世界重算该计划，任一驻留失去落点则整批进入等待且不新增驱逐，PDB 拒绝则整批 Blocked；通过后按队首接受一个驱逐并继续重复 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。
 
 生产状态采用单领导进程和本地文件。为了让并发结果清楚，规划使用全局水位围栏，事务验证在写锁内完成。全量重列和部分热路径仍保留易核对的基线实现。
@@ -56,6 +56,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 | `GET /v1/bindings`、`GET /v1/capacity/{node}` | 实际绑定和节点的容量三分量 |
 | `GET /v1/nominations`、`POST /v1/nominations/cancel` | 预留及取消 |
 | `POST /v1/drains`、`GET /v1/drains/{node}` | 带预期 Node 版本的 cordon 及排空进度 |
+| `GET /v1/drains/{node}/relocation` | 只读的整批替代容量预检：每副本落点或阻塞解释、联合预算 |
 | `GET /v1/evictions`、`GET /v1/evictions/{id}` | 驱逐收据及可复算 PDB 和终态证据 |
 | `GET /v1/nodes/{node}/work`、`POST /v1/agents/dispatch`、`POST /v1/agents/report` | 节点绑定、待执行驱逐和代理回执 |
 | `GET /v1/events?after=N&limit=M`、`GET /v1/watch?after=N` | 保留事件分页或可重连 NDJSON 流 |

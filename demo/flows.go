@@ -22,8 +22,15 @@ func (s *scenario) populate(ctx context.Context, factory agent.Factory) error {
 		if uid == "a-2" {
 			pool = "target"
 		}
+		labels := model.Selector{"pool": pool, "pin": uid}
+		// Both b-zone nodes answer the sidecar pin. Initial placement picks
+		// b-1 on the UID tie-break; once b-1 is cordoned, b-2 remains as the
+		// batch's alternative landing for the pin-constrained sidecar.
+		if uid == "b-1" || uid == "b-2" {
+			labels["sidecar-pin"] = "b-1"
+		}
 		n := model.NodeRecord{UID: uid, Name: uid, Zone: "zone-" + uid[:1], Ready: true,
-			Labels: model.Selector{"pool": pool, "pin": uid}, Allocatable: model.Vector{CPU: 2000, Memory: 2 << 30, Slots: 2}}
+			Labels: labels, Allocatable: model.Vector{CPU: 2000, Memory: 2 << 30, Slots: 2}}
 		if _, err := client.Write(ctx, s.client, http.MethodPut, "/v1/nodes", "node-"+uid, n); err != nil {
 			return err
 		}
@@ -56,7 +63,7 @@ func (s *scenario) populate(ctx context.Context, factory agent.Factory) error {
 		return fmt.Errorf("expected 3 placement domains, got %v", zoneMap)
 	}
 	s.note("place", zoneMap)
-	if err = s.putPod(ctx, pod("sidecar", 1, 400, model.Selector{"pin": "b-1"}, model.Selector{"app": "sidecar"})); err != nil {
+	if err = s.putPod(ctx, pod("sidecar", 1, 400, model.Selector{"sidecar-pin": "b-1"}, model.Selector{"app": "sidecar"})); err != nil {
 		return err
 	}
 	for _, uid := range []string{"low-1", "low-2"} {

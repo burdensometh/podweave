@@ -136,6 +136,24 @@ func (a *App) drain(out http.ResponseWriter, r *http.Request) {
 	jsonResponse(out, http.StatusOK, drain)
 }
 
+// relocation is the read-only alternative capacity precheck. It shares the
+// exact batch, hard-condition and budget code used at admission, but never
+// mutates the ledger.
+func (a *App) relocation(out http.ResponseWriter, r *http.Request) {
+	w, err := a.Store.Snapshot()
+	if err != nil {
+		problem(out, err, 0)
+		return
+	}
+	node := r.PathValue("node")
+	if _, exists := w.Drains[node]; !exists {
+		problem(out, model.ErrNotFound, 0)
+		return
+	}
+	plan, err := disruption.PlanRelocation(w, node, disruption.DrainBatch(w, node))
+	respond(out, plan, err)
+}
+
 func evictionList(w model.World, node string, active bool) []model.EvictionReceipt {
 	items := []model.EvictionReceipt{}
 	for _, e := range w.Evictions {
