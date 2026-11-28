@@ -106,13 +106,23 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 		}
 		switch {
 		case next.Attempt != old.Attempt:
-			if e.Kind != "Claim" || e.Reason != uid || next.Attempt != old.Attempt+1 ||
-				next.State != model.Claimed || next.ClaimVersion != e.Version {
+			if e.Kind != "Claim" && e.Kind != "ClaimUnit" || next.Attempt != old.Attempt+1 ||
+				next.State != model.Claimed || next.ClaimVersion != e.Version || next.ClaimOwner == "" {
+				return model.Invalid("attempt changed outside a claim")
+			}
+			if e.Kind == "ClaimUnit" && next.Gang != "" {
+				if e.Reason != next.Gang {
+					return model.Invalid("gang claim reason is not its group")
+				}
+			} else if e.Reason != uid {
 				return model.Invalid("attempt changed outside a claim")
 			}
 		case next.State == model.Claimed:
 			return model.Invalid("claimed row should change only at acquisition")
-		case next.State == model.Bound && e.Kind != "Bound" && e.Kind != "NominationBound":
+		case next.State == model.Parked && old.State == model.Claimed && e.Kind != "Park" && e.Kind != "ParkGang" &&
+			e.Kind != "NominationCancelled":
+			return model.Invalid("claim released outside its park")
+		case next.State == model.Bound && e.Kind != "Bound" && e.Kind != "NominationBound" && e.Kind != "GangBound":
 			return model.Invalid("queue finished claim without a binding")
 		case next.State == model.Finished && e.Kind != "TerminationObserved":
 			return model.Invalid("queue finished without termination")
@@ -126,10 +136,15 @@ func schedulingDelta(w model.World, d Delta, e model.Event) error {
 				return model.Invalid("binding removal lacks termination")
 			}
 		case !exists:
-			if e.Subject != uid || next.PodUID != uid || next.ResourceVersion != e.Version ||
+			gangBound := e.Kind == "GangBound" && next.PodUID == uid
+			if !gangBound && e.Subject != uid ||
+				next.PodUID != uid || next.ResourceVersion != e.Version ||
 				next.Operation != e.Operation || next.Ready || next.ReadyVersion != 0 ||
-				e.Kind != "Bound" && e.Kind != "NominationBound" {
+				e.Kind != "Bound" && e.Kind != "NominationBound" && e.Kind != "GangBound" {
 				return model.Invalid("binding creation does not match operation")
+			}
+			if gangBound && w.Queue[uid].Gang == "" {
+				return model.Invalid("gang binding lacks a group member")
 			}
 		default:
 			if e.Subject != uid || e.Kind != "ReadinessObserved" || next.ReadyVersion != e.Version ||

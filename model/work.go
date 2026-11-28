@@ -32,6 +32,7 @@ type QueueEntry struct {
 	Attempt        uint64    `json:"attempt"`
 	State          string    `json:"state"`
 	ClaimOwner     string    `json:"claimOwner,omitempty"`
+	Gang           string    `json:"gang,omitempty"`
 	ExpiresAt      time.Time `json:"expiresAt,omitempty"`
 	NotBefore      time.Time `json:"notBefore,omitempty"`
 	Reason         string    `json:"reason,omitempty"`

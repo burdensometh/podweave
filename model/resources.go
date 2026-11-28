@@ -10,6 +10,7 @@ import (
 
 const Version = "podweave.io/v1"
 const MaxQuantity int64 = 1 << 50
+const MaxGangSize = 16
 
 var (
 	ErrInvalid     = errors.New("invalid resource")
@@ -155,6 +156,23 @@ type SpreadRule struct {
 	MaxSkew  int      `json:"maxSkew"`
 }
 
+// GangRef names a small set of pods that must be published together. Every
+// member of one namespace/name pair shares the same size; placement is valid
+// only when the whole group fits capacity and each member's own rules.
+type GangRef struct {
+	Name string `json:"name"`
+	Size int    `json:"size"`
+}
+
+func (g GangRef) Validate() error {
+	if !Label(g.Name) || g.Size < 2 || g.Size > MaxGangSize {
+		return Invalid("gang name or size")
+	}
+	return nil
+}
+
+func (g GangRef) Key(namespace string) string { return namespace + "/" + g.Name }
+
 type PodSpec struct {
 	UID             string      `json:"uid"`
 	Namespace       string      `json:"namespace"`
@@ -166,6 +184,7 @@ type PodSpec struct {
 	NodeSelector    Selector    `json:"nodeSelector,omitempty"`
 	Tolerates       []string    `json:"tolerates,omitempty"`
 	Spread          *SpreadRule `json:"spread,omitempty"`
+	Gang            *GangRef    `json:"gang,omitempty"`
 	Terminated      bool        `json:"terminated,omitempty"`
 }
 
@@ -187,6 +206,11 @@ func (p PodSpec) Validate() error {
 	if err := validateTerms(p.Tolerates); err != nil {
 		return err
 	}
+	if p.Gang != nil {
+		if err := p.Gang.Validate(); err != nil {
+			return err
+		}
+	}
 	if p.Spread != nil {
 		if len(p.Spread.Selector) == 0 || p.Spread.MaxSkew < 1 || p.Spread.MaxSkew > 10000 {
 			return Invalid("spread selector or skew")
@@ -204,6 +228,10 @@ func (p PodSpec) Clone() PodSpec {
 		rule := *p.Spread
 		rule.Selector = maps.Clone(rule.Selector)
 		p.Spread = &rule
+	}
+	if p.Gang != nil {
+		gang := *p.Gang
+		p.Gang = &gang
 	}
 	return p
 }

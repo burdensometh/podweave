@@ -42,6 +42,15 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 - `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。
 
+### 联合放置（gang）
+
+Pod 可在 `gang` 中声明同命名空间的小组名称和成员数（2–16）。成员成组领取一次尝试、成组规划、成组绑定：
+
+- `queue.ClaimUnit` 以单个事务为整组每个成员各记一次尝试并共享租约；成员数量占用命名空间原有的并发尝试配额，与其他领取一致，不额外增加时隙。
+- `topology.RankGang` 依 UID 顺序逐个放置并把已放成员折回同一库存水位，逐个应用容量与各自的散布/选择器/taint 规则。任一成员不可行即整组不可行。
+- `binding.TryBindGang` 在提交版本按整组重算放置，校验每个成员的节点与容量后一次性写出全部绑定；任一并发 cordon、容量被占或成员变化都使整组拒绝，绝不发布半组。之后整组按命名空间退避重试。
+- 组一旦绑定即整组可见；成员终止后不再属于活动组，其余成员保留自身绑定，最终一个终止时组自然消散。操作重送按操作 ID 查回，重开重放同一组只保留一份绑定。
+
 生产状态采用单领导进程和本地文件。为了让并发结果清楚，规划使用全局水位围栏，事务验证在写锁内完成。全量重列和部分热路径仍保留易核对的基线实现。
 
 ## HTTP 入口
@@ -52,6 +61,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 | `PUT /v1/nodes`、`POST /v1/nodes/retire` | Node 当前状态和代际退休 |
 | `PUT /v1/pods`、`PUT /v1/pdbs` | Pod 入队和 PDB 写入 |
 | `GET /v1/queue`、`GET /v1/pdbs` | 排序的队列、各命名空间时隙、预算人口与在途扣减 |
+| `GET /v1/gangs` | 活动联合放置组、声明成员数与整组状态 |
 | `GET /v1/plan/{pod}` | 从同一水位生成的放置和可能的抢占说明 |
 | `GET /v1/bindings`、`GET /v1/capacity/{node}` | 实际绑定和节点的容量三分量 |
 | `GET /v1/nominations`、`POST /v1/nominations/cancel` | 预留及取消 |

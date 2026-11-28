@@ -38,6 +38,7 @@ func (a *App) Handler() http.Handler {
 	router.HandleFunc("GET /v1/bindings", a.bindings)
 	router.HandleFunc("GET /v1/capacity/{node}", a.capacity)
 	router.HandleFunc("GET /v1/nominations", a.nominations)
+	router.HandleFunc("GET /v1/gangs", a.gangs)
 	router.HandleFunc("POST /v1/nominations/cancel", write(a.cancel))
 	router.HandleFunc("POST /v1/drains", write(a.startDrain))
 	router.HandleFunc("GET /v1/drains/{node}", a.drain)

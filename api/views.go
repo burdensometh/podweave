@@ -57,6 +57,7 @@ func (a *App) queueStatus(out http.ResponseWriter, _ *http.Request) {
 
 type PlanView struct {
 	Placement  topology.Plan              `json:"placement"`
+	Gang       *topology.GangPlan         `json:"gang,omitempty"`
 	Preemption *disruption.PreemptionPlan `json:"preemption,omitempty"`
 }
 
@@ -72,7 +73,13 @@ func (a *App) plan(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := PlanView{Placement: topology.Rank(w, pod)}
-	if view.Placement.Selected == nil && w.Queue[pod.UID].State != model.Bound {
+	if pod.Gang != nil {
+		if group, ok := model.LiveGang(w, model.GangOf(pod)); ok {
+			gang := topology.RankGang(w, group)
+			view.Gang = &gang
+		}
+	}
+	if view.Placement.Selected == nil && w.Queue[pod.UID].State != model.Bound && pod.Gang == nil {
 		plan := disruption.Plan(w, pod)
 		view.Preemption = &plan
 	}
@@ -107,6 +114,41 @@ func (a *App) nominations(out http.ResponseWriter, _ *http.Request) {
 	}
 	slices.SortFunc(items, func(a, b model.Nomination) int { return cmp.Compare(a.PodUID, b.PodUID) })
 	respond(out, list(w.Version, items), err)
+}
+
+// GangView is the operator view of live joint-placement groups. Size is the
+// declared membership; State is "Bound", "Claimed" or "Queued" when every live
+// member shares it, else "Mixed".
+type GangView struct {
+	model.GangGroup
+	State string `json:"state"`
+}
+
+func (a *App) gangs(out http.ResponseWriter, _ *http.Request) {
+	w, err := a.Store.Snapshot()
+	if err != nil {
+		problem(out, err, 0)
+		return
+	}
+	items := make([]GangView, 0)
+	for _, group := range w.Gangs() {
+		state := gangState(w, group)
+		items = append(items, GangView{GangGroup: group, State: state})
+	}
+	jsonResponse(out, http.StatusOK, list(w.Version, items))
+}
+
+func gangState(w model.World, group model.GangGroup) string {
+	state := ""
+	for _, uid := range group.Pods {
+		current := w.Queue[uid].State
+		if state == "" {
+			state = current
+		} else if state != current {
+			return "Mixed"
+		}
+	}
+	return state
 }
 
 type CancelRequest struct {

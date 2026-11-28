@@ -80,11 +80,18 @@ func validateQueue(w model.World) error {
 	if len(w.Queue) != len(w.Pods) {
 		return model.Invalid("queue and pod inventory differ")
 	}
+	gangs := gangIndex(w)
 	for uid, q := range w.Queue {
 		p, found := w.Pods[uid]
 		if !found || q.PodUID != uid || q.PodVersion != p.ResourceVersion ||
 			!knownVersion(q.SubmitSequence, w) || q.SubmitSequence > q.PodVersion || q.Failures < 0 {
 			return model.Invalid("queue and pod version mismatch")
+		}
+		if q.Gang != model.GangOf(p) {
+			return model.Invalid("queue gang does not match pod specification")
+		}
+		if err := validateGang(w, gangs, p, q); err != nil {
+			return err
 		}
 		b, hasBinding := w.Bindings[uid]
 		if hasBinding && b.PodVersion > q.PodVersion {
@@ -117,6 +124,70 @@ func validateQueue(w model.World) error {
 		default:
 			return model.Invalid("unknown queue state")
 		}
+	}
+	return nil
+}
+
+// gangIndex groups live members by gang key in one pass over the pod table.
+func gangIndex(w model.World) map[string][]string {
+	index := map[string][]string{}
+	for uid, p := range w.Pods {
+		if p.Gang != nil && !p.Terminated {
+			key := model.GangKey(p.Namespace, p.Gang.Name)
+			index[key] = append(index[key], uid)
+		}
+	}
+	return index
+}
+
+// validateGang enforces the group's all-or-nothing publication: a group is either
+// wholly bound or wholly unbound. Claimed or parked members must belong to a
+// group whose declared size matches its live membership. A terminated pod whose
+// group has no live members is allowed, so the final member can still finish.
+func validateGang(w model.World, gangs map[string][]string, p model.PodSpec, q model.QueueEntry) error {
+	if p.Gang == nil {
+		if q.State == model.Claimed && q.Gang != "" {
+			return model.Invalid("non-gang pod carries a gang claim")
+		}
+		return nil
+	}
+	live := gangs[q.Gang]
+	if len(live) == 0 {
+		if q.State == model.Finished {
+			return nil
+		}
+		return model.Invalid("queue gang has no live members")
+	}
+	if group := w.Pods[live[0]]; group.Gang.Size != p.Gang.Size || group.Namespace != p.Namespace {
+		return model.Invalid("gang size or namespace disagrees")
+	}
+	if len(live) > p.Gang.Size {
+		return model.Invalid("gang has more live members than declared")
+	}
+	for _, member := range live {
+		other := w.Pods[member]
+		if other.Gang == nil || other.Gang.Name != p.Gang.Name || other.Gang.Size != p.Gang.Size ||
+			other.Namespace != p.Namespace {
+			return model.Invalid("gang members disagree on size or name")
+		}
+	}
+	bound, claimed := 0, 0
+	for _, member := range live {
+		switch w.Queue[member].State {
+		case model.Bound:
+			bound++
+		case model.Claimed:
+			claimed++
+		}
+	}
+	if bound != 0 && bound != len(live) {
+		return model.Invalid("gang published only part of its group")
+	}
+	if claimed != 0 && claimed != len(live) {
+		return model.Invalid("gang claimed only part of its group")
+	}
+	if bound != 0 && claimed != 0 {
+		return model.Invalid("gang mixes bound and claimed members")
 	}
 	return nil
 }

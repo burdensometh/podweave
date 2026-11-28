@@ -23,6 +23,7 @@ func (SystemClock) Now() time.Time { return time.Now().UTC() }
 
 type Hooks struct {
 	BeforePlacement func(model.Claim, topology.Plan)
+	BeforeGang      func(model.GangClaim, topology.GangPlan)
 }
 
 type Controller struct {
@@ -80,10 +81,16 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 	}
 	for _, entry := range queue.Ordered(w) {
 		if entry.State == model.Claimed && entry.ClaimOwner == c.Owner && now.Before(entry.ExpiresAt) {
+			if entry.Gang != "" {
+				if gang, ok := queue.GangClaimOf(&w, entry.Gang); ok {
+					return c.scheduleGang(ctx, w, gang, now)
+				}
+				continue
+			}
 			return c.schedule(ctx, w, entry.Claim())
 		}
 	}
-	_, result, err := c.Queue.ClaimNext(ctx, Operation("claim", c.Owner, w.Version), c.Owner, now)
+	_, result, err := c.Queue.ClaimUnit(ctx, Operation("claim", c.Owner, w.Version), c.Owner, now)
 	if err != nil && ignorable(err) {
 		return false, nil
 	}
@@ -115,6 +122,35 @@ func (c Controller) schedule(ctx context.Context, w model.World, claim model.Cla
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func (c Controller) scheduleGang(ctx context.Context, w model.World, gang model.GangClaim, now time.Time) (bool, error) {
+	group, found := model.LiveGang(w, gang.Key)
+	if !found {
+		_, err := c.Queue.ParkGang(ctx, Operation("parkgang", gang.Key, w.Version), gang, "GangIncomplete", now, &w.Version)
+		return false, c.gangOutcome(err)
+	}
+	plan := topology.RankGang(w, group)
+	if c.Hooks.BeforeGang != nil {
+		c.Hooks.BeforeGang(gang, plan)
+	}
+	if !plan.Feasible {
+		reason := plan.Reason
+		if reason == "" {
+			reason = "GangInfeasible"
+		}
+		_, err := c.Queue.ParkGang(ctx, Operation("parkgang", gang.Key, w.Version), gang, reason, now, &w.Version)
+		return false, c.gangOutcome(err)
+	}
+	result, err := c.Binder.TryBindGang(ctx, Operation("gang", gang.Key, w.Version), gang, plan, now)
+	return err == nil && result.Event.Version > 0, c.gangOutcome(err)
+}
+
+func (c Controller) gangOutcome(err error) error {
+	if err != nil && ignorable(err) {
+		return nil
+	}
+	return err
 }
 
 func nominations(w model.World) []model.Nomination {
