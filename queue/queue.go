@@ -191,7 +191,7 @@ func ParkEntry(row *model.QueueEntry, reason string, now time.Time, policy Polic
 	row.NotBefore = now.UTC().Add(delay)
 }
 
-func Wake(w *model.World, node *model.NodeRecord, namespace string, reason string) int {
+func Wake(w *model.World, node *model.NodeRecord, namespace string, reason string, now time.Time) int {
 	count := 0
 	for uid, row := range w.Queue {
 		if row.State != model.Parked {
@@ -201,7 +201,7 @@ func Wake(w *model.World, node *model.NodeRecord, namespace string, reason strin
 		if namespace != "" && namespace != pod.Namespace {
 			continue
 		}
-		if node != nil && (!node.Eligible(pod) || !node.Allocatable.Fits(pod.Requests)) {
+		if node != nil && (!node.EligibleAt(pod, now) || !node.Allocatable.Fits(pod.Requests)) {
 			continue
 		}
 		row.LeaveClaim(model.Admitted, reason)

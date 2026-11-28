@@ -3,13 +3,14 @@ package disruption
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"podweave/model"
 )
 
-func ready(w model.World, b model.Binding) bool {
+func ready(w model.World, b model.Binding, now time.Time) bool {
 	node := w.Nodes[b.NodeUID]
-	return b.Ready && node.Ready && !node.Retired
+	return b.Ready && node.HealthyAt(now)
 }
 
 type Population struct {
@@ -19,6 +20,10 @@ type Population struct {
 }
 
 func Count(w model.World) Population {
+	return CountAt(w, time.Now().UTC())
+}
+
+func CountAt(w model.World, now time.Time) Population {
 	p := Population{counts: make(map[string]model.BudgetCheck, len(w.PDBs)), byPod: map[string][]string{}}
 	for _, budget := range w.PDBs {
 		p.budgets = append(p.budgets, budget)
@@ -32,7 +37,7 @@ func Count(w model.World) Population {
 		}
 	}
 	for uid, binding := range w.Bindings {
-		if !ready(w, binding) {
+		if !ready(w, binding, now) {
 			continue
 		}
 		pod := w.Pods[uid]

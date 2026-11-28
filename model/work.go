@@ -133,6 +133,11 @@ type AgentEvent struct {
 	Terminated           bool   `json:"terminated,omitempty"`
 }
 
+// NodeHealth is the node-level agent heartbeat that renews a node UID's health lease.
+type NodeHealth struct {
+	NodeUID string `json:"nodeUid"`
+}
+
 type Event struct {
 	Version   uint64 `json:"resourceVersion"`
 	Operation string `json:"operation"`

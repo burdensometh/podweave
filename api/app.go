@@ -45,7 +45,7 @@ func Open(cfg Config, opts Options) (*App, error) {
 	}
 	policy := cfg.QueuePolicy()
 	app := &App{
-		Inventory: inventory.Inventory{Store: store}, Binder: binding.Binder{Store: store},
+		Inventory: inventory.Inventory{Store: store, Clock: clk.Now}, Binder: binding.Binder{Store: store},
 		Planner: disruption.Planner{Store: store, Policy: policy}, Queue: queue.Queue{Store: store, Policy: policy},
 		Store: store, Config: cfg,
 	}

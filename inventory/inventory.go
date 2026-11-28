@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"time"
 
 	"podweave/model"
 	"podweave/queue"
@@ -13,6 +14,14 @@ import (
 
 type Inventory struct {
 	Store *state.Store
+	Clock func() time.Time
+}
+
+func (i Inventory) now() time.Time {
+	if i.Clock != nil {
+		return i.Clock().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func (i Inventory) Snapshot() (model.World, error) { return i.Store.Snapshot() }
@@ -45,12 +54,16 @@ func (i Inventory) ApplyNode(ctx context.Context, operation string, n model.Node
 			return model.Conflict("allocatable is less than resident and reserved resources")
 		}
 		n.CordonVersion = prior.CordonVersion
+		// LastHealthAt is owned exclusively by agent heartbeats; inventory writes
+		// must preserve the observed deadline even when the client omits it.
+		n.LastHealthAt = prior.LastHealthAt
 		if reflect.DeepEqual(n, prior) {
 			return model.ErrNoChange
 		}
+		now := i.now()
 		n.ResourceVersion = w.Version
 		w.Nodes[n.UID] = n.Clone()
-		if count := queue.Wake(w, &n, "", "NodeChanged"); count > 0 {
+		if count := queue.Wake(w, &n, "", "NodeChanged", now); count > 0 {
 			e.Reason = fmt.Sprintf("Wake:%d", count)
 		}
 		return nil
@@ -141,7 +154,7 @@ func (i Inventory) ApplyPDB(ctx context.Context, operation string, p model.PDB) 
 		p.ResourceVersion = w.Version
 		p.Selector = maps.Clone(p.Selector)
 		w.PDBs[p.UID] = p
-		if count := queue.Wake(w, nil, p.Namespace, "BudgetChanged"); count > 0 {
+		if count := queue.Wake(w, nil, p.Namespace, "BudgetChanged", i.now()); count > 0 {
 			e.Reason = fmt.Sprintf("Wake:%d", count)
 		}
 		return nil

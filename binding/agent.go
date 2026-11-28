@@ -2,20 +2,21 @@ package binding
 
 import (
 	"context"
+	"time"
 
 	"podweave/model"
 	"podweave/queue"
 	"podweave/state"
 )
 
-func (b Binder) Confirm(ctx context.Context, op string, report model.AgentEvent) (state.Result, error) {
+func (b Binder) Confirm(ctx context.Context, op string, report model.AgentEvent, now time.Time) (state.Result, error) {
 	if !model.Token(report.NodeUID) || !model.Token(report.PodUID) || report.BindingVersion == 0 ||
 		report.Terminated && report.Ready || report.EvictionID != "" && (!model.Token(report.EvictionID) || !report.Terminated) ||
 		report.Terminated && report.ExpectedReadyVersion != 0 {
 		return state.Result{}, model.Invalid("agent report identity or terminal status")
 	}
 	if report.Terminated {
-		return b.ApplyTermination(ctx, op, report)
+		return b.ApplyTermination(ctx, op, report, now)
 	}
 	return b.Store.Commit(ctx, state.Command{ID: op, Kind: "ReadinessObserved", Subject: report.PodUID, Value: report},
 		func(w *model.World, event *model.Event) error {
@@ -36,7 +37,7 @@ func (b Binder) Confirm(ctx context.Context, op string, report model.AgentEvent)
 			w.Bindings[report.PodUID] = current
 			pod := w.Pods[report.PodUID]
 			if report.Ready {
-				queue.Wake(w, nil, pod.Namespace, "ReadinessChanged")
+				queue.Wake(w, nil, pod.Namespace, "ReadinessChanged", now)
 				event.Reason = "Ready"
 			} else {
 				event.Reason = "Unready"
@@ -56,7 +57,7 @@ func liveRecord(w *model.World, report model.AgentEvent) (model.Binding, error) 
 	return b, nil
 }
 
-func (b Binder) ApplyTermination(ctx context.Context, op string, report model.AgentEvent) (state.Result, error) {
+func (b Binder) ApplyTermination(ctx context.Context, op string, report model.AgentEvent, now time.Time) (state.Result, error) {
 	if !report.Terminated || report.Ready || report.ExpectedReadyVersion != 0 || report.BindingVersion == 0 ||
 		!model.Token(report.PodUID) || !model.Token(report.NodeUID) || report.EvictionID != "" && !model.Token(report.EvictionID) {
 		return state.Result{}, model.Invalid("termination report identity")
@@ -103,7 +104,7 @@ func (b Binder) ApplyTermination(ctx context.Context, op string, report model.Ag
 				w.Nominations[plan.PodUID] = plan
 			}
 			node := w.Nodes[current.NodeUID]
-			queue.Wake(w, &node, "", "CapacityReleased")
+			queue.Wake(w, &node, "", "CapacityReleased", now)
 			event.Reason = "CapacityReleased"
 			return nil
 		})

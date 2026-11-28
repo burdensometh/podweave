@@ -51,8 +51,12 @@ func preemptionOrder(a, b Alternative) int {
 }
 
 func Plan(w model.World, pod model.PodSpec) PreemptionPlan {
-	view := topology.Domains(w, pod)
-	population := Count(w)
+	return PlanAt(w, pod, time.Now().UTC())
+}
+
+func PlanAt(w model.World, pod model.PodSpec, now time.Time) PreemptionPlan {
+	view := topology.DomainsAt(w, pod, now)
+	population := CountAt(w, now)
 	residents := make(map[string][]string)
 	pending := make(map[string]bool)
 	for _, e := range w.Evictions {
@@ -137,10 +141,10 @@ func (p Planner) Nominate(ctx context.Context, op string, claim model.Claim, pla
 			return err
 		}
 		pod := w.Pods[row.PodUID]
-		if topology.Rank(*w, pod).Selected != nil {
+		if topology.RankAt(*w, pod, now).Selected != nil {
 			return model.Conflict("direct placement became possible")
 		}
-		current := Plan(*w, pod)
+		current := PlanAt(*w, pod, now)
 		selected := current.Selected
 		if selected == nil || selected.NodeUID != planned.Selected.NodeUID || selected.NodeVersion != planned.Selected.NodeVersion ||
 			!slices.Equal(selected.Victims, planned.Selected.Victims) {

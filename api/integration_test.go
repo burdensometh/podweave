@@ -115,14 +115,14 @@ func TestVictimReleaseProtectedBeforeNominationBinds(t *testing.T) {
 		return model.AgentEvent{PodUID: r.PodUID, NodeUID: r.NodeUID, BindingVersion: r.BindingVersion, EvictionID: r.ID, Terminated: true}
 	}
 	first := confirm(0)
-	if _, err := a.Binder.Confirm(ctx, "early", first); !errors.Is(err, model.ErrConflict) {
+	if _, err := a.Binder.Confirm(ctx, "early", first, a.Scheduler.Clock.Now()); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("early ACK: %v", err)
 	}
 	_, err := a.Planner.Dispatch(ctx, "dispatch-one", "n", first.EvictionID)
 	checkOK(t, err)
-	firstResult, err := a.Binder.Confirm(ctx, "ack-first", first)
+	firstResult, err := a.Binder.Confirm(ctx, "ack-first", first, a.Scheduler.Clock.Now())
 	checkOK(t, err)
-	repeat, err := a.Binder.Confirm(ctx, "ack-first", first)
+	repeat, err := a.Binder.Confirm(ctx, "ack-first", first, a.Scheduler.Clock.Now())
 	checkOK(t, err)
 	if !repeat.Duplicate || repeat.Event.Version != firstResult.Event.Version {
 		t.Fatalf("repeat ACK %+v", repeat)
@@ -141,7 +141,7 @@ func TestVictimReleaseProtectedBeforeNominationBinds(t *testing.T) {
 	last := confirm(1)
 	_, err = a.Planner.Dispatch(ctx, "dispatch-two", "n", last.EvictionID)
 	checkOK(t, err)
-	_, err = a.Binder.Confirm(ctx, "ack-second", last)
+	_, err = a.Binder.Confirm(ctx, "ack-second", last, a.Scheduler.Clock.Now())
 	checkOK(t, err)
 	steps(t, a, 1)
 	w = snapshot(t, a)
@@ -166,15 +166,15 @@ func TestRetiredNodeGenerationDoesNotOwnReplacement(t *testing.T) {
 	checkOK(t, err)
 	putNode(t, a, "new", "worker", 200)
 	report := model.AgentEvent{PodUID: "p", NodeUID: "new", BindingVersion: prior.ResourceVersion, Ready: true}
-	if _, err := a.Binder.Confirm(ctx, "wrong-owner", report); !errors.Is(err, model.ErrConflict) {
+	if _, err := a.Binder.Confirm(ctx, "wrong-owner", report, a.Scheduler.Clock.Now()); !errors.Is(err, model.ErrConflict) {
 		t.Fatal(err)
 	}
 	report.NodeUID = "old"
-	if _, err := a.Binder.Confirm(ctx, "late-ready", report); !errors.Is(err, model.ErrConflict) {
+	if _, err := a.Binder.Confirm(ctx, "late-ready", report, a.Scheduler.Clock.Now()); !errors.Is(err, model.ErrConflict) {
 		t.Fatal(err)
 	}
 	report.Ready, report.Terminated = false, true
-	_, err = a.Binder.Confirm(ctx, "valid-terminal", report)
+	_, err = a.Binder.Confirm(ctx, "valid-terminal", report, a.Scheduler.Clock.Now())
 	checkOK(t, err)
 	w := snapshot(t, a)
 	if !w.Pods["p"].Terminated || !w.Nodes["new"].Ready || !w.Nodes["old"].Retired {

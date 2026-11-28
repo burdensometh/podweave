@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"time"
 )
 
 const Version = "podweave.io/v1"
@@ -106,22 +107,61 @@ func (s Selector) Validate() error {
 }
 
 type NodeRecord struct {
-	UID             string   `json:"uid"`
-	Name            string   `json:"name"`
-	Zone            string   `json:"zone"`
-	ResourceVersion uint64   `json:"resourceVersion"`
-	CordonVersion   uint64   `json:"cordonVersion,omitempty"`
-	Ready           bool     `json:"ready"`
-	Retired         bool     `json:"retired,omitempty"`
-	Labels          Selector `json:"labels,omitempty"`
-	Taints          []string `json:"taints,omitempty"`
-	Allocatable     Vector   `json:"allocatable"`
+	UID             string    `json:"uid"`
+	Name            string    `json:"name"`
+	Zone            string    `json:"zone"`
+	ResourceVersion uint64    `json:"resourceVersion"`
+	CordonVersion   uint64    `json:"cordonVersion,omitempty"`
+	Ready           bool      `json:"ready"`
+	Retired         bool      `json:"retired,omitempty"`
+	Labels          Selector  `json:"labels,omitempty"`
+	Taints          []string  `json:"taints,omitempty"`
+	Allocatable     Vector    `json:"allocatable"`
+	HealthLeaseMS   int64     `json:"healthLeaseMillis,omitempty"`
+	LastHealthAt    time.Time `json:"lastHealthAt,omitempty"`
+}
+
+// HealthLeaseEnabled reports whether the node UID was registered with a health lease.
+// Nodes without a lease keep the legacy Ready-only behaviour.
+func (n NodeRecord) HealthLeaseEnabled() bool { return n.HealthLeaseMS > 0 }
+
+// HealthLeaseExpired reports a leased node whose most recent agent health report
+// has aged past its lease. A lease with no report yet is treated as expired.
+func (n NodeRecord) HealthLeaseExpired(now time.Time) bool {
+	if n.HealthLeaseMS <= 0 || n.LastHealthAt.IsZero() {
+		return n.HealthLeaseMS > 0
+	}
+	return !now.Before(n.LastHealthAt.Add(time.Duration(n.HealthLeaseMS) * time.Millisecond))
+}
+
+// HealthyAt merges the legacy Ready gate with the health lease. Leased nodes
+// that have lost their lease stop contributing readiness while retaining residents.
+func (n NodeRecord) HealthyAt(now time.Time) bool {
+	return n.Ready && !n.Retired && !n.HealthLeaseExpired(now)
+}
+
+// EligibleAt is the time-aware scheduling gate. A leased node whose lease has
+// expired is treated like an unready or cordoned node and accepts no new binding.
+func (n NodeRecord) EligibleAt(p PodSpec, now time.Time) bool {
+	if !n.Ready || n.Retired || n.CordonVersion != 0 || n.HealthLeaseExpired(now) ||
+		!p.NodeSelector.Matches(n.Labels) {
+		return false
+	}
+	for _, t := range n.Taints {
+		if !slices.Contains(p.Tolerates, t) {
+			return false
+		}
+	}
+	return true
 }
 
 func (n NodeRecord) Validate() error {
 	if !Token(n.UID) || !Label(n.Name) || !Label(n.Zone) || n.CordonVersion > n.ResourceVersion ||
 		n.Retired && (n.Ready || n.CordonVersion == 0) {
 		return Invalid("node identity, zone or lifecycle")
+	}
+	if n.HealthLeaseMS < 0 || n.HealthLeaseMS > 3600000 {
+		return Invalid("node health lease must be within one hour")
 	}
 	if err := n.Labels.Validate(); err != nil {
 		return err
@@ -133,15 +173,7 @@ func (n NodeRecord) Validate() error {
 }
 
 func (n NodeRecord) Eligible(p PodSpec) bool {
-	if !n.Ready || n.Retired || n.CordonVersion != 0 || !p.NodeSelector.Matches(n.Labels) {
-		return false
-	}
-	for _, t := range n.Taints {
-		if !slices.Contains(p.Tolerates, t) {
-			return false
-		}
-	}
-	return true
+	return n.EligibleAt(p, time.Now().UTC())
 }
 
 func (n NodeRecord) Clone() NodeRecord {

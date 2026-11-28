@@ -54,11 +54,11 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 	}
 	now := c.Clock.Now().UTC()
 	for _, n := range nominations(w) {
-		ok, reason := binding.CanCommit(w, n)
+		ok, reason := binding.CanCommitAt(w, n, now)
 		var err error
 		switch {
 		case ok:
-			_, err = c.Binder.CommitNominated(ctx, Operation("consume", n.ID, w.Version), n.PodUID, n.ID, w.Version)
+			_, err = c.Binder.CommitNominated(ctx, Operation("consume", n.ID, w.Version), n.PodUID, n.ID, w.Version, now)
 		case reason == "VictimsPending":
 			continue
 		default:
@@ -70,7 +70,7 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 		return err == nil, err
 	}
 	for _, d := range drains(w) {
-		_, err := c.Planner.AdvanceDrain(ctx, Operation("drain", d.NodeUID, w.Version), d.NodeUID, w.Version)
+		_, err := c.Planner.AdvanceDrain(ctx, Operation("drain", d.NodeUID, w.Version), d.NodeUID, w.Version, now)
 		if err == nil {
 			return true, nil
 		}
@@ -91,24 +91,25 @@ func (c Controller) Step(ctx context.Context) (bool, error) {
 }
 
 func (c Controller) schedule(ctx context.Context, w model.World, claim model.Claim) (bool, error) {
+	now := c.Clock.Now().UTC()
 	pod := w.Pods[claim.PodUID]
-	plan := topology.Rank(w, pod)
+	plan := topology.RankAt(w, pod, now)
 	if c.Hooks.BeforePlacement != nil {
 		c.Hooks.BeforePlacement(claim, plan)
 	}
 	var err error
 	if plan.Selected != nil {
-		_, err = c.Binder.TryBind(ctx, Operation("bind", claim, w.Version), claim, plan, c.Clock.Now())
+		_, err = c.Binder.TryBind(ctx, Operation("bind", claim, w.Version), claim, plan, now)
 	} else {
-		alternative := disruption.Plan(w, pod)
+		alternative := disruption.PlanAt(w, pod, now)
 		if alternative.Selected != nil {
-			_, err = c.Planner.Nominate(ctx, Operation("reserve", claim, w.Version), claim, alternative, c.Clock.Now())
+			_, err = c.Planner.Nominate(ctx, Operation("reserve", claim, w.Version), claim, alternative, now)
 		} else {
 			reason := alternative.Reason
 			if len(plan.Domains) == 0 {
 				reason = "NoEligibleDomain"
 			}
-			_, err = c.Queue.Park(ctx, Operation("park", claim, w.Version), claim, reason, c.Clock.Now(), &w.Version)
+			_, err = c.Queue.Park(ctx, Operation("park", claim, w.Version), claim, reason, now, &w.Version)
 		}
 	}
 	if err != nil && ignorable(err) {

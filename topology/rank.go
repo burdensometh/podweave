@@ -3,6 +3,7 @@ package topology
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"podweave/model"
 )
@@ -11,6 +12,7 @@ const (
 	Fits                 = "Fits"
 	NodeUnavailable      = "NodeUnavailable"
 	NodeCordoned         = "NodeCordoned"
+	NodeLeaseExpired     = "NodeLeaseExpired"
 	SelectorMismatch     = "NodeSelector"
 	UntoleratedTaint     = "UntoleratedTaint"
 	InsufficientCapacity = "InsufficientCapacity"
@@ -46,10 +48,12 @@ func (v Snapshot) assess(uid string, domains map[string]Domain, used model.Vecto
 		c.Reason = NodeUnavailable
 	case node.CordonVersion != 0:
 		c.Reason = NodeCordoned
+	case node.HealthLeaseExpired(v.Now):
+		c.Reason = NodeLeaseExpired
 	case !v.Pod.NodeSelector.Matches(node.Labels):
 		c.Reason = SelectorMismatch
 	default:
-		if !node.Eligible(v.Pod) {
+		if !node.EligibleAt(v.Pod, v.Now) {
 			c.Reason = UntoleratedTaint
 		}
 	}
@@ -105,7 +109,11 @@ func compare(a, b Candidate) int {
 }
 
 func Rank(w model.World, pod model.PodSpec) Plan {
-	view := Domains(w, pod)
+	return RankAt(w, pod, time.Now().UTC())
+}
+
+func RankAt(w model.World, pod model.PodSpec, now time.Time) Plan {
+	view := DomainsAt(w, pod, now)
 	plan := Plan{
 		APIVersion: model.Version, Version: w.Version, PodUID: pod.UID, PodVersion: pod.ResourceVersion,
 		Domains: SortedDomains(view.Domains), Candidates: make([]Candidate, 0, len(w.Nodes)),

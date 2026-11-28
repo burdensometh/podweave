@@ -38,6 +38,11 @@ func inventoryDelta(w model.World, d Delta, e model.Event) error {
 			if next.Retired || next.CordonVersion != old.CordonVersion {
 				return model.Invalid("node observation changed scheduling lifecycle")
 			}
+		case "HealthObserved":
+			if !exists || next.Retired || next.CordonVersion != old.CordonVersion || next.Ready != old.Ready ||
+				next.HealthLeaseMS != old.HealthLeaseMS || next.LastHealthAt.IsZero() {
+				return model.Invalid("node health heartbeat identity")
+			}
 		case "NodeRetired":
 			if !exists || old.Retired || !next.Retired || next.CordonVersion == 0 {
 				return model.Invalid("node retirement transition")

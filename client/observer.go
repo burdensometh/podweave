@@ -81,7 +81,7 @@ func (o Observer) Run(ctx context.Context) error {
 
 func changesInventory(kind string) bool {
 	switch kind {
-	case "NodeApplied", "NodeRetired", "PodApplied", "BudgetApplied", "TerminationObserved", "DrainStarted":
+	case "NodeApplied", "NodeRetired", "PodApplied", "BudgetApplied", "TerminationObserved", "DrainStarted", "HealthObserved":
 		return true
 	}
 	return false

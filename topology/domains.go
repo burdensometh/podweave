@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"time"
 
 	"podweave/model"
 )
@@ -17,6 +18,7 @@ type Domain struct {
 type Snapshot struct {
 	World     model.World
 	Pod       model.PodSpec
+	Now       time.Time
 	Domains   map[string]Domain
 	NodeZones map[string]string
 	Usage     map[string]model.Vector
@@ -24,12 +26,16 @@ type Snapshot struct {
 }
 
 func Domains(w model.World, pod model.PodSpec) Snapshot {
+	return DomainsAt(w, pod, time.Now().UTC())
+}
+
+func DomainsAt(w model.World, pod model.PodSpec, now time.Time) Snapshot {
 	view := Snapshot{
-		World: w, Pod: pod, Domains: map[string]Domain{}, NodeZones: map[string]string{},
+		World: w, Pod: pod, Now: now, Domains: map[string]Domain{}, NodeZones: map[string]string{},
 		Usage: map[string]model.Vector{}, Holds: map[string]model.Nomination{},
 	}
 	for uid, node := range w.Nodes {
-		if !node.Eligible(pod) {
+		if !node.EligibleAt(pod, now) {
 			continue
 		}
 		d := view.Domains[node.Zone]

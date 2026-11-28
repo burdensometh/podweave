@@ -14,6 +14,8 @@ bin/podweave serve -config config/podweave.v1.json
 
 默认监听数值 loopback 地址 `127.0.0.1:8090`，一个状态目录由一个进程持有写锁。配置可指定事件保留、调谐周期、命名空间尝试时隙、尝试租期与退避上限。节点代理只启动随项目提供的本地工作负载。绑定、Ready 和实际终止各有独立观测，控制器依据代理确认推进状态。
 
+节点可在登记时通过 `healthLeaseMillis` 配置健康租期。配置了租期的节点，其代理在每次轮询时向 `POST /v1/agents/health` 上报节点级心跳（携带 Node UID），持续续租。租期到期后该 Node UID 不接受新的绑定：原驻留 Pod 继续占用资源且不被驱逐，但其 Ready 不再计入 PDB，规划接口把该节点标记为 `NodeLeaseExpired`。代理恢复心跳后按当前节点身份与既有 cordon/排空状态重新评估——仍在 cordon 的节点依旧不可新绑。续租沿用最近一次心跳确定的到期时间，该时间随状态持久化，控制器重开后沿用同一租期判定。未配置 `healthLeaseMillis` 的旧节点不发送心跳，继续按现有 Ready 规则工作，对其调用健康接口会返回冲突。
+
 登记 Node，另开进程运行相应代理，再提交 Pod。
 
 ```sh
@@ -38,6 +40,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 - `queue.Admit` 保存提交序。领取按优先级、提交序号和 Pod UID，命名空间限制同时有效的尝试数。过期、队列轮转和 Pod 版本变化会使旧尝试失效。PARKED 条目保存原因、失败次数和下一次重试时间。
 - `topology.Rank` 从同一库存水位筛选 Ready、可调度和标签/taint 合规的节点。可放域即使暂时资源不足也参与域计数。按 zone 计算同命名空间匹配 selector 的现存绑定，用拟放域放入后的数量减去放入前最低域计数。选择低倾斜、剩余资源向量较小及 UID 排序靠前的节点。筛选结果可从规划 API 复算。
 - `binding.TryBind` 和 `CommitNominated` 在事务内再次检查尝试身份、库存水位、真实容量和 Node cordon。绑定与队列完成同时提交。Ready 使用绑定版本及准备状态水位；终止使用原绑定及驱逐身份，旧 UID 的报告无法改变同名新节点。
+- 健康租期是节点 UID 上的独立活性信号。`NodeRecord.HealthLeaseExpired(now)` 仅对配置了 `healthLeaseMillis` 的节点生效：无心跳或最近心跳超过租期即到期。`EligibleAt` 把到期节点与未就绪/cordon 同等对待而拒绝新绑定，PDB 的 Ready 计数经 `HealthyAt` 排除到期节点；驻留绑定与容量占用保持不变。节点写操作保留服务端维护的 `lastHealthAt`，心跳只更新该时间戳，不改 Ready、cordon 或退休状态。
 - `disruption.Nominate` 在无法直绑时按相对优先级选择 victim 前缀，在真实占用上模拟释放并重算散布。每个重叠 PDB 以 Ready 驻留减此前保留和本次拟驱逐，PDB 拒绝不会产生部分驱逐。容量随着确认终止逐维进入请求方预留，尚未退出的绑定继续占用。取消计划只撤回尚未派发的驱逐。
 - `disruption.AdvanceDrain` 在 cordon 后为当前驻留递进申请驱逐，重复使用 PDB 规则和代理确认。节点准备排空时的调度计划失效。仍有驻留期间公开阻塞或等待状态；最后一个驻留终止才完成。
 - `state.Commit` 将跨表变化写到 `transactions.v1.ndjson` 同一个带前序摘要的事务帧并 fsync。 `Checkpoint` 先原子更新 `checkpoint.v1.json` 并同步目录，再裁剪 WAL。 `Replay` 读取检查点和活动尾部，校验记录摘要、操作序列、增量转换、资源和收据不变量。离线 `inspect` 应对已停止的实例或复制出的快照运行。
@@ -57,7 +60,7 @@ curl -sS http://127.0.0.1:8090/v1/bindings
 | `GET /v1/nominations`、`POST /v1/nominations/cancel` | 预留及取消 |
 | `POST /v1/drains`、`GET /v1/drains/{node}` | 带预期 Node 版本的 cordon 及排空进度 |
 | `GET /v1/evictions`、`GET /v1/evictions/{id}` | 驱逐收据及可复算 PDB 和终态证据 |
-| `GET /v1/nodes/{node}/work`、`POST /v1/agents/dispatch`、`POST /v1/agents/report` | 节点绑定、待执行驱逐和代理回执 |
+| `GET /v1/nodes/{node}/work`、`POST /v1/agents/dispatch`、`POST /v1/agents/health`、`POST /v1/agents/report` | 节点绑定、待执行驱逐、节点健康心跳和代理回执 |
 | `GET /v1/events?after=N&limit=M`、`GET /v1/watch?after=N` | 保留事件分页或可重连 NDJSON 流 |
 | `GET /v1/operations/{id}`、`POST /v1/checkpoint` | 操作查回与状态检查点 |
 

@@ -39,6 +39,18 @@ func New(node string, c *client.Client, factory Factory) (*Agent, error) {
 	return &Agent{node: node, client: c, factory: factory, processes: map[string]running{}}, nil
 }
 
+// heartbeat renews the node UID's health lease when one is configured. Nodes
+// without a lease keep working under the legacy Ready rule and send nothing.
+func (a *Agent) heartbeat(ctx context.Context, node model.NodeRecord) error {
+	if !node.HealthLeaseEnabled() {
+		return nil
+	}
+	report := model.NodeHealth{NodeUID: a.node}
+	_, err := client.Write(ctx, a.client, http.MethodPost, "/v1/agents/health",
+		controller.Operation("health", a.node, node.ResourceVersion, time.Now().UnixNano()), report)
+	return err
+}
+
 func done(work Workload) bool {
 	select {
 	case <-work.Done():
@@ -55,6 +67,11 @@ func (a *Agent) Step(ctx context.Context) error {
 	}
 	if work.Node.UID != a.node {
 		return model.Conflict("work is for a different node")
+	}
+	// A leased node keeps its agent reporting health even while it is unready or
+	// retired; the controller rejects heartbeats for retired UIDs explicitly.
+	if err := a.heartbeat(ctx, work.Node); err != nil {
+		return err
 	}
 	residents := make(map[string]model.Binding, len(work.Bindings))
 	for _, binding := range work.Bindings {

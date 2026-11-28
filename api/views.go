@@ -42,7 +42,7 @@ func (a *App) inventory(out http.ResponseWriter, _ *http.Request) {
 
 func (a *App) budgets(out http.ResponseWriter, _ *http.Request) {
 	w, err := a.Store.Snapshot()
-	respond(out, list(w.Version, disruption.Count(w).Current()), err)
+	respond(out, list(w.Version, disruption.CountAt(w, a.Scheduler.Clock.Now()).Current()), err)
 }
 
 type QueueView struct {
@@ -71,9 +71,10 @@ func (a *App) plan(out http.ResponseWriter, r *http.Request) {
 		problem(out, model.ErrNotFound, 0)
 		return
 	}
-	view := PlanView{Placement: topology.Rank(w, pod)}
+	now := a.Scheduler.Clock.Now()
+	view := PlanView{Placement: topology.RankAt(w, pod, now)}
 	if view.Placement.Selected == nil && w.Queue[pod.UID].State != model.Bound {
-		plan := disruption.Plan(w, pod)
+		plan := disruption.PlanAt(w, pod, now)
 		view.Preemption = &plan
 	}
 	jsonResponse(out, http.StatusOK, view)
@@ -188,6 +189,17 @@ type Dispatch struct {
 	EvictionID string `json:"evictionId"`
 }
 
+// NodeHealth is the node-level agent heartbeat payload.
+type NodeHealth = model.NodeHealth
+
 func (a *App) dispatch(ctx context.Context, op string, request Dispatch) (state.Result, error) {
 	return a.Planner.Dispatch(ctx, op, request.NodeUID, request.EvictionID)
+}
+
+func (a *App) observeHealth(ctx context.Context, op string, health model.NodeHealth) (state.Result, error) {
+	return a.Binder.ObserveHealth(ctx, op, health, a.Scheduler.Clock.Now())
+}
+
+func (a *App) report(ctx context.Context, op string, event model.AgentEvent) (state.Result, error) {
+	return a.Binder.Confirm(ctx, op, event, a.Scheduler.Clock.Now())
 }

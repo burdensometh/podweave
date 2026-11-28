@@ -54,7 +54,7 @@ func Residents(w model.World, node string) []model.Binding {
 	return bindings
 }
 
-func (p Planner) AdvanceDrain(ctx context.Context, op, node string, expected uint64) (state.Result, error) {
+func (p Planner) AdvanceDrain(ctx context.Context, op, node string, expected uint64, now time.Time) (state.Result, error) {
 	cmd := state.Command{ID: op, Kind: "DrainAdvanced", Subject: node, Expected: &expected}
 	return p.Store.Commit(ctx, cmd, func(w *model.World, event *model.Event) error {
 		d, found := w.Drains[node]
@@ -68,7 +68,7 @@ func (p Planner) AdvanceDrain(ctx context.Context, op, node string, expected uin
 		if len(residents) == 0 {
 			return saveDrain(w, event, d, model.DrainCompleted, nil)
 		}
-		budgets := Count(*w)
+		budgets := CountAt(*w, now)
 		var blocked []string
 		var pending bool
 		for _, resident := range residents {
